@@ -12,6 +12,8 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 class Site(OpinionSiteLinear):
     base_url = "https://www.atrc.uscourts.gov"
+    publisher_metadata_authoritative = True
+    recheck_all_published_documents = True
     register_path = (
         "/case-information/"
         "applications-motions-opinions-orders-documents-and-docket-reports"

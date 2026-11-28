@@ -18,3 +18,9 @@ Root-Cause Review:
 - Fix strategy: Extend the source adapter contract to follow the official pager, corroborate signed-document metadata on the unique detail page, and pass the native supported docket, filing date and PDF URL to the existing ingestion pipeline.
 - Regression test: The unit tests in `tests/local/test_atrc_orders.py` cover pagination, identity mismatch, same-day siblings and refusal. The archived EX131 HTML fixtures verify exact PDF resolution for each of the 17 current published judicial orders.
 - Blast radius: The native source adapter does not create a second court pipeline or alter provider watermarks. Deployment of its court identity and full-text OCR needs a separately reviewed native release.
+
+The native controller enables a full crawl for this bounded register because
+every published order can share one case name, and older entries can be posted
+out of filing-date order. The adapter preserves verified register metadata
+while the native extraction worker continues OCR, citation extraction, and
+indexing.
