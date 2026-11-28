@@ -1,6 +1,8 @@
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
+import httpx
+
 from juriscraper.lib.html_utils import get_html_parsed_text
 from juriscraper.opinions.united_states.federal_special.atrc import Site
 
@@ -70,3 +72,33 @@ class ATRCOrdersTest(IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await self.site._process_html()
         self.site._court_html.assert_awaited_once()
+
+    async def test_native_download_canonicalizes_the_same_official_link(self):
+        site = self.site
+        pages = {
+            site.url: table(("denied", "Order Denying Motion")),
+            site.base_url + "/opinions/denied": detail("Order Denying Motion", "denied"),
+        }
+
+        def fetch(request):
+            from lxml.html import tostring
+
+            return httpx.Response(
+                200, content=tostring(pages[str(request.url)]),
+                headers={"Content-Type": "text/html"},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fetch)) as client:
+            site.request["session"] = client
+            await site.parse()
+        self.assertEqual(len(site), 1)
+        self.assertEqual(site[0]["docket_numbers"], "2026-TRC-1")
+
+    async def test_wrong_origin_is_rejected_before_request(self):
+        self.site.html.xpath("//tbody/tr[1]//a")[0].set(
+            "href", "https://court.example/opinions/denied"
+        )
+        self.site._court_html = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "inconsistent metadata"):
+            await self.site._process_html()
+        self.site._court_html.assert_not_awaited()

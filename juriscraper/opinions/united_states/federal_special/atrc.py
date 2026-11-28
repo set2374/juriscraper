@@ -68,14 +68,16 @@ class Site(OpinionSiteLinear):
             )
             docket = cells[2].text_content().strip().upper()
             links = cells[3].xpath("./a/@href")
+            detail_url = urljoin(self.base_url, links[0]) if len(links) == 1 else ""
             if (
                 not self.docket_pattern.fullmatch(docket)
                 or not filed <= posted <= date.today()
-                or len(links) != 1
-                or not re.fullmatch(r"/opinions/[a-z0-9-]+", links[0])
+                or not re.fullmatch(
+                    re.escape(self.base_url) + r"/opinions/[a-z0-9-]+", detail_url
+                )
             ):
                 raise ValueError("Judicial register entry has inconsistent metadata")
-            yield title, filed, docket, self.base_url + links[0]
+            yield title, filed, docket, detail_url
 
     def _opinion_pdf(self, detail, title, filed, docket):
         if " ".join(detail.xpath("string(//main//h1)").split()) != title:
