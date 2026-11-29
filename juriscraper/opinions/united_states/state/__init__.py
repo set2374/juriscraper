@@ -28,6 +28,8 @@ __all__ = [
     "delaware",
     "delch",
     "delctcompl",
+    "delfamct",
+    "deljustpct",
     "delsuperct",
     "fla",
     "fladistctapp_1",
