@@ -12,7 +12,6 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 class Site(OpinionSiteLinear):
     # A temporary document failure can leave a gap behind newer duplicates.
     recheck_all_published_documents = True
-    checkpoint_published_originals = True
 
     id_to_case_mapper = {
         "lblCaseTitle": "name",
