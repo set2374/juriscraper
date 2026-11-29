@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import urlencode, urljoin
 
+import httpx
 from typing_extensions import override
 
 from juriscraper.lib.exceptions import InvalidDocumentError
@@ -229,7 +230,13 @@ class Site(OpinionSiteLinear):
         if download_url in self.reviewed_content:
             return self.reviewed_content[download_url]
         await asyncio.sleep(self.request_delay)
-        return await super().download_content(download_url, **kwargs)
+        try:
+            return await super().download_content(download_url, **kwargs)
+        except httpx.RemoteProtocolError:
+            # A closed PDF stream should not force the engine to list the
+            # entire archive again. Make one paced retry of the same request.
+            await asyncio.sleep(self.request_delay)
+            return await super().download_content(download_url, **kwargs)
 
     @override
     @staticmethod
