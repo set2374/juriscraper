@@ -67,6 +67,7 @@ __all__ = [
     "lactapp_4",
     "lactapp_5",
     "mass",
+    "mass_single_justice",
     "massappct",
     "massappct_u",
     "masslandct",

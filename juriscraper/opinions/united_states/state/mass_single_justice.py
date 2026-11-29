@@ -66,16 +66,40 @@ class Site(OpinionSiteLinear):
     publisher_metadata_authoritative = True
     assess_pdf_text_density = True
     recheck_all_published_documents = True
+    checkpoint_published_originals = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
+        self.archive_window = None
         self.url = self._page_url(1)
         self.status = "Unknown"
         self.expected_content_types = ["application/pdf", "text"]
         self.reviewed_content = {}
         self.should_have_results = True
         self.request["parameters"]["follow_redirects"] = False
+        self.make_backscrape_iterable(kwargs)
+
+    @override
+    def make_backscrape_iterable(self, kwargs):
+        start = kwargs.get("backscrape_start")
+        end = kwargs.get("backscrape_end")
+        if not start and not end:
+            self.back_scrape_iterable = []
+            return
+        if not start or not end:
+            raise ValueError("SJC archive backscrape requires both decision dates")
+        window = date.fromisoformat(start), date.fromisoformat(end)
+        if not window[0] <= window[1] <= date.today():
+            raise ValueError("Invalid SJC archive backscrape dates")
+        self.back_scrape_iterable = [window]
+
+    @override
+    async def _download_backwards(self, window):
+        self.archive_window = window
+        self.url = self._page_url(1)
+        self.html = await self._download()
+        await self._process_html()
 
     def _page_url(self, page):
         parameters = {
@@ -84,6 +108,10 @@ class Site(OpinionSiteLinear):
             "PageSize": self.page_size,
             "SortColumnName": "Decision Date Descending Order",
         }
+        if self.archive_window:
+            start, end = self.archive_window
+            parameters["ReleaseDateFrom"] = start.strftime("%m/%d/%Y")
+            parameters["ReleaseDateTo"] = end.strftime("%m/%d/%Y")
         return f"{self.archive}{self.search_path}?{urlencode(parameters)}"
 
     def _catalog_page(self, html, expected_page):
@@ -100,7 +128,11 @@ class Site(OpinionSiteLinear):
             raise ValueError("Invalid SJC archive page marker")
         displayed, total = map(int, counts.groups())
         expected_rows = min(self.page_size, total - self.page_size * (expected_page - 1))
-        if displayed != len(rows) or displayed != expected_rows or displayed < 1:
+        if (
+            displayed != len(rows)
+            or displayed != expected_rows
+            or (displayed == 0 and self.archive_window is None)
+        ):
             raise ValueError("Incomplete SJC archive page")
         return total, rows
 
@@ -115,6 +147,10 @@ class Site(OpinionSiteLinear):
         docket_label = text("docket")
         docket = self.docket_pattern.fullmatch("".join(docket_label.split()))
         filed = datetime.strptime(text("release"), "%m/%d/%Y").date()
+        if self.archive_window:
+            start, end = self.archive_window
+            if not start <= filed <= end:
+                raise ValueError("SJC archive returned a result outside requested dates")
         name = text("case")
         links = row.xpath(".//a[normalize-space(.)='Download PDF']/@href")
         url = urljoin(self.archive, links[0]) if len(links) == 1 else ""

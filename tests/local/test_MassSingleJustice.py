@@ -1,4 +1,6 @@
 import unittest
+from datetime import date
+from urllib.parse import parse_qs, urlsplit
 
 from lxml import html
 
@@ -74,6 +76,20 @@ class MassSingleJusticeTest(unittest.TestCase):
             self.site.cleanup_content(b"<html>not a PDF</html>")
         pdf = b"%PDF-1.6 example"
         self.assertEqual(self.site.cleanup_content(pdf), pdf)
+
+    def test_backscrape_uses_the_public_date_filter(self):
+        dates = {"backscrape_start": "2026-10-28", "backscrape_end": "2026-11-03"}
+        site = Site(**dates)
+        self.assertEqual(
+            site.back_scrape_iterable, [(date(2026, 10, 28), date(2026, 11, 3))]
+        )
+        site.archive_window = site.back_scrape_iterable[0]
+        parameters = parse_qs(urlsplit(site._page_url(2)).query)
+        self.assertEqual(parameters["CurrentPageNo"], ["2"])
+        self.assertEqual(parameters["ReleaseDateFrom"], ["10/28/2026"])
+        self.assertEqual(parameters["ReleaseDateTo"], ["11/03/2026"])
+        with self.assertRaisesRegex(ValueError, "both decision dates"):
+            Site(backscrape_start=dates["backscrape_start"])
 
 
 if __name__ == "__main__":
