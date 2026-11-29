@@ -18,3 +18,23 @@ Root-Cause Review:
 - Fix strategy: Enforce the source invariant that court identity, disposition type and publisher date agree for every row and that all pages reconcile to the source-reported count. Use the documented stable document sort. Require page conservation, a recognized official PDF URL and complete metadata for each admitted row.
 - Regression test: The EX131 unit tests in `tests/local/test_risuperct.py` exercise pagination, changed counts, duplicate URLs, wrong court or type, and incomplete metadata. The EX131 replay matches all 182 exact recent register URLs, dates and normalized docket numbers.
 - Blast radius: The separate Superior Court adapter extends the native nightly source list. Remove it from the deployed pin to roll back. Existing opinion originals stay available under the native checkpoint.
+
+The register docket and PDF filename carry independent publisher identifiers.
+Compare normalized docket identities before admitting a row. The filename can
+carry one of a consolidated decision's docket numbers. If the identifiers
+disagree, the source refuses to proceed unless a reviewed receipt ties the
+reported value and the corrected caption docket to the exact original bytes.
+A changed original invalidates the receipt.
+
+The register's September 15, 2026 entry for
+[Superior-PM-2023-0017.pdf](https://www.courts.ri.gov/Decisions/Superior-PM-2023-0017.pdf)
+lists PM-2003-0017. The signed PDF caption and the publisher's case
+identification page both state PM-2023-00017. The receipt resolves this
+disagreement only for the SHA-256 of the reviewed PDF. EX131 proved that a
+synthetic unreviewed mismatch and changed PDF bytes fail closed. The replay of
+the complete recent register matches all 182 normalized identities with the
+documented correction.
+
+The 182 published PDFs have distinct SHA-256 values. Two different September 24
+documents share docket WC-2021-0311 and the same date. The originals address
+different motions and have separate publisher URLs. Keep both.

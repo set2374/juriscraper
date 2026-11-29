@@ -3,6 +3,7 @@
 import asyncio
 import re
 from datetime import date, datetime
+from hashlib import sha256
 from urllib.parse import quote, unquote, urlencode
 
 from typing_extensions import override
@@ -18,6 +19,17 @@ class Site(OpinionSiteLinear):
         r"https://www\.courts\.ri\.gov/Decisions/[^/\\?#\r\n]+\.pdf",
         re.IGNORECASE,
     )
+    case_number = re.compile(
+        r"(?<![A-Z0-9])([A-Z]{1,3}\d?)-(\d{4})-0*(\d+)([A-Z]*)", re.IGNORECASE
+    )
+    # The signed original and its case identification page both give 2023.
+    docket_receipts = {
+        "https://www.courts.ri.gov/Decisions/Superior-PM-2023-0017.pdf": (
+            "PM-2003-0017",
+            "PM-2023-00017",
+            "0ea0000e24488486de605000bb92a892a80f40ba5e171dd27bad13066463f37c",
+        ),
+    }
     page_size = 500
     request_delay = 1
     publisher_metadata_authoritative = True
@@ -26,6 +38,7 @@ class Site(OpinionSiteLinear):
     checkpoint_published_originals = True
 
     def __init__(self, *args, **kwargs):
+        kwargs["follow_redirects"] = False
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
         self.status = "Unknown"
@@ -122,9 +135,34 @@ class Site(OpinionSiteLinear):
                     if case["url"] in records:
                         raise ValueError("Duplicate Rhode Island original")
                     records[case["url"]] = case
+            for case in records.values():
+                await self._reconcile_docket(case)
             self.cases.extend(records.values())
         finally:
             self.url = self._page_url(0)
+
+    async def _reconcile_docket(self, case):
+        path = unquote(case["url"]).rsplit("/", 1)[-1]
+        from_path = self.case_number.findall(path.upper())
+        from_register = self.case_number.findall(case["docket"].upper())
+        if set(from_path).intersection(from_register):
+            return
+
+        receipt = self.docket_receipts.get(case["url"])
+        if receipt is None or receipt[0] != case["docket"]:
+            raise ValueError("Unresolved Rhode Island docket identity")
+        _, corrected, digest = receipt
+        if not set(from_path).intersection(
+            self.case_number.findall(corrected)
+        ):
+            raise ValueError("Rhode Island docket receipt disagrees with URL")
+        original = await self.download_content(
+            case["url"], doctor_is_available=False
+        )
+        if sha256(original).hexdigest() != digest:
+            raise ValueError("Rhode Island docket receipt original changed")
+        case["docket"] = corrected
+        case["content"] = original
 
     @override
     @staticmethod
