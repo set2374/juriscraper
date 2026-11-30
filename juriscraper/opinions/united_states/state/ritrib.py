@@ -12,7 +12,7 @@ from juriscraper.opinions.united_states.state.risuperct import (
 from juriscraper.opinions.united_states.state.risuperct import Site as RegisterSite
 
 
-_REGISTER_DOCKET = re.compile(r"([TM])(20[0-9]{2})-([0-9]{1,6})")
+_REGISTER_DOCKET = re.compile(r"([TM])((?:20)?[0-9]{2})-([0-9]{1,6})")
 _PRINTED_DOCKET = re.compile(
     r"\b([TM])\s*((?:20)?[0-9]{2})\s*[-–—]\s*([0-9]{1,6})\b",
     re.I,
@@ -29,6 +29,17 @@ _ENTRY_DATE = re.compile(
     r"|[A-Za-z]+\.?\s+[0-9]{1,2},?\s+[0-9]{4})",
     re.I | re.M,
 )
+
+
+def _registered_dockets(value: str) -> set[tuple[str, str, int]]:
+    dockets = set()
+    for docket in value.removesuffix(" (Amended)").split(" and "):
+        match = _REGISTER_DOCKET.fullmatch(docket)
+        if match is None:
+            raise ValueError("Invalid Rhode Island Traffic Tribunal docket")
+        prefix, year, number = match.groups()
+        dockets.add((prefix, year[-2:], int(number)))
+    return dockets
 
 
 class Site(RegisterSite):
@@ -56,8 +67,7 @@ class Site(RegisterSite):
 
     @override
     async def _reconcile_docket(self, case):
-        if not _REGISTER_DOCKET.fullmatch(case["docket"]):
-            raise ValueError("Invalid Rhode Island Traffic Tribunal docket")
+        _registered_dockets(case["docket"])
         await self._reconcile_registered_date(case)
 
     @override
@@ -74,10 +84,7 @@ class Site(RegisterSite):
             (prefix.upper(), year[-2:], int(number))
             for prefix, year, number in _PRINTED_DOCKET.findall(caption)
         }
-        expected = _REGISTER_DOCKET.fullmatch(case["docket"])
-        assert expected is not None
-        prefix, year, number = expected.groups()
-        if (prefix, year[-2:], int(number)) not in printed:
+        if not _registered_dockets(case["docket"]).issubset(printed):
             raise InvalidDocumentError(
                 "Rhode Island Traffic Tribunal docket conflicts with the original"
             )

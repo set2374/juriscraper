@@ -8,6 +8,32 @@ from juriscraper.opinions.united_states.state.riwcc import Site as CompensationS
 
 
 class RhodeIslandSpecializedCourtTests(unittest.IsolatedAsyncioTestCase):
+    async def test_traffic_historical_amendment_requires_both_dockets(self):
+        site = TrafficSite()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        case = {
+            "url": "https://www.courts.ri.gov/Decisions/T17-0012Amended.pdf",
+            "docket": "T17-0012 and T17-0013 (Amended)",
+            "date": "2018-10-16",
+            "name": "Respondent Example v. Appellant Example",
+        }
+        await site._reconcile_docket(case)
+        text = (
+            "STATE OF RHODE ISLAND\nRHODE ISLAND TRAFFIC TRIBUNAL\n"
+            "RESPONDENT EXAMPLE v. APPELLANT EXAMPLE  C.A. No. T2017-0012\n"
+            "C.A. No. T17-0013\nDECISION AND ORDER\nDATE: 10/16/2018\f"
+        )
+        with patch.object(site, "_extract_with_caption_ocr", AsyncMock(return_value=text)):
+            await site._validate_original(b"%PDF-1.5", case)
+        with patch.object(
+            site, "_extract_with_caption_ocr",
+            AsyncMock(return_value=text.replace("T17-0013", "T17-0014")),
+        ):
+            with self.assertRaisesRegex(InvalidDocumentError, "docket conflicts"):
+                await site._validate_original(b"%PDF-1.5", case)
+        with self.assertRaisesRegex(ValueError, "Invalid Rhode Island Traffic Tribunal docket"):
+            await site._reconcile_docket({**case, "docket": "T17-0012 and Unknown"})
+
     async def test_compensation_bundle_requires_each_signed_docket(self):
         site = CompensationSite()
         self.addAsyncCleanup(site.request["session"].aclose)
