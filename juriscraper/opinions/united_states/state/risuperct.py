@@ -191,30 +191,45 @@ class Site(OpinionSiteLinear):
         receipt = self.docket_receipts.get(case["url"])
         if receipt is None or receipt[0] != case["docket"]:
             raise ValueError("Unresolved Rhode Island docket identity")
-        _, corrected, digest = receipt
+        _, corrected, _ = receipt
         if not set(from_path).intersection(
             self.case_number.findall(corrected)
         ):
             raise ValueError("Rhode Island docket receipt disagrees with URL")
-        original = await self.download_content(
-            case["url"], doctor_is_available=False
-        )
-        if sha256(original).hexdigest() != digest:
-            raise ValueError("Rhode Island docket receipt original changed")
-        case["docket"] = corrected
-        case["content"] = original
+        await self._reconcile_registered_fields(case, docket=receipt)
 
     async def _reconcile_registered_date(self, case) -> None:
-        receipt = self.date_receipts.get(case["url"])
-        if receipt is None or case["date"] != receipt[0]:
-            return
-        _, corrected, digest = receipt
-        case["date"] = corrected
-        original = await self.download_content(
-            case["url"], doctor_is_available=False
+        await self._reconcile_registered_fields(
+            case, date=self.date_receipts.get(case["url"])
         )
-        if sha256(original).hexdigest() != digest:
-            raise ValueError("Rhode Island date receipt changed")
+
+    async def _reconcile_registered_fields(
+        self, case, **receipts: tuple[str, str, str] | None
+    ) -> None:
+        corrections = {
+            field: receipt
+            for field, receipt in receipts.items()
+            if receipt is not None and case[field] == receipt[0]
+        }
+        if not corrections:
+            return
+
+        prior = {field: case[field] for field in corrections}
+        corrected = {field: receipt[1] for field, receipt in corrections.items()}
+        # Downloads validate against the registered case, which is this same object.
+        case.update(corrected)
+        try:
+            original = await self.download_content(
+                case["url"], doctor_is_available=False
+            )
+            digest = sha256(original).hexdigest()
+            for field, receipt in corrections.items():
+                if digest != receipt[2]:
+                    raise ValueError(f"Rhode Island {field} receipt original changed")
+        finally:
+            case.update(prior)
+
+        case.update(corrected)
         case["content"] = original
 
     @override

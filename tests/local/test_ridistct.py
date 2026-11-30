@@ -26,8 +26,94 @@ class DistrictCourtRegisterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(case["content"], original)
 
         with patch.object(site, "download_content", AsyncMock(return_value=b"%PDF-1.5 changed")):
-            with self.assertRaisesRegex(ValueError, "date receipt changed"):
+            with self.assertRaisesRegex(ValueError, "date receipt original changed"):
                 await site._reconcile_docket(dict(listing))
+
+    async def test_corrects_docket_only_with_caption_and_verified_original(self):
+        site = Site()
+        url = "https://www.courts.ri.gov/Decisions/10-025.pdf"
+        original = b"%PDF-1.5 reviewed"
+        listing = {
+            "url": url,
+            "docket": "AA-2020-0025",
+            "date": "2011-02-01",
+            "name": "Pink Pineapple, LLC v. Department of Labor and Training",
+        }
+        site.docket_receipts = {
+            url: (listing["docket"], "AA-2010-0025", sha256(original).hexdigest())
+        }
+        await site.request["session"].aclose()
+        caption = (
+            "STATE OF RHODE ISLAND & PROVIDENCE PLANTATIONS\n"
+            "PROVIDENCE, Sc. DISTRICT\nCOURT\nSIXTH DIVISION\n"
+            "Pink Pineapple, LLC v. Department of Labor and Training\n"
+            "A.A, No. 10-25\nFINDINGS & RECOMMENDATIONS\n"
+        )
+        for payload, text, error in (
+            (original, caption, None),
+            (b"%PDF-1.5 changed", caption, "original changed"),
+            (original, caption.replace("10-25", "10-26"), "docket conflicts"),
+        ):
+            with self.subTest(error=error):
+                case = dict(listing)
+                site._registered_cases[url] = case
+                transport = httpx.MockTransport(
+                    lambda request: httpx.Response(
+                        200, content=payload, headers={"Content-Type": "application/pdf"}
+                    )
+                )
+                async with httpx.AsyncClient(transport=transport) as client:
+                    site.request["session"] = client
+                    with patch.object(
+                        site, "_extract_original_text", AsyncMock(return_value=text)
+                    ):
+                        if error:
+                            with self.assertRaisesRegex((ValueError, InvalidDocumentError), error):
+                                await site._reconcile_docket(case)
+                            self.assertEqual(case, listing)
+                        else:
+                            await site._reconcile_docket(case)
+                            self.assertEqual(case["docket"], "AA-2010-0025")
+                            self.assertEqual(case["content"], original)
+
+    async def test_uses_reviewed_entered_order_when_recommendation_docket_differs(self):
+        site = Site()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        original = b"%PDF-1.5 reviewed"
+        url = "https://www.courts.ri.gov/Decisions/10-218.pdf"
+        case = {
+            "url": url,
+            "docket": "AA-2010-0228",
+            "date": "2011-01-13",
+            "name": "Colleen B. Perry v. Department of Labor and Training",
+        }
+        site.entered_order_receipts = {url: sha256(original).hexdigest()}
+        heading = "STATE OF RHODE ISLAND\nPROVIDENCE, Sc. DISTRICT COURT\n"
+        caption = "Colleen B. Perry v. Department of Labor and Training\n"
+        recommendation = heading + caption + "A.A. No. 10-218\nFINDINGS & RECOMMENDATIONS"
+        order = (
+            heading + caption + "A.A. No. 10-228\nORDER\n"
+            "Entered as an Order of this Court at Providence on this 13th day of January,\n2011."
+        )
+        for payload, attachment, error in (
+            (original, order, None),
+            (b"%PDF-1.5 changed", order, "docket conflicts"),
+            (original, order.replace("13th", "14th"), "date conflicts"),
+            (original, order.replace("DISTRICT", "SUPERIOR"), "unique entered order"),
+            (original, order + "\f" + order, "unique entered order"),
+        ):
+            with (
+                self.subTest(error=error),
+                patch.object(
+                    site, "_extract_with_caption_ocr",
+                    AsyncMock(return_value=recommendation + "\f" + attachment),
+                ),
+            ):
+                if error:
+                    with self.assertRaisesRegex(InvalidDocumentError, error):
+                        await site._validate_original(payload, case)
+                else:
+                    await site._validate_original(payload, case)
 
     async def test_consolidated_register_entry_requires_each_docket(self):
         site = Site()
