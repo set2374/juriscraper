@@ -2,7 +2,6 @@
 
 import re
 from datetime import datetime
-from hashlib import sha256
 
 from typing_extensions import override
 
@@ -57,24 +56,13 @@ class Site(RegisterSite):
             for number in _REGISTER_DELIMITER.split(case["docket"])
         ):
             raise ValueError("Invalid Rhode Island District Court docket")
-        receipt = self.date_receipts.get(case["url"])
-        if receipt is not None and case["date"] == receipt[0]:
-            _, corrected, digest = receipt
-            case["date"] = corrected
-            original = await self.download_content(
-                case["url"], doctor_is_available=False
-            )
-            if sha256(original).hexdigest() != digest:
-                raise ValueError("Rhode Island District Court date receipt changed")
-            case["content"] = original
+        await self._reconcile_registered_date(case)
 
     @override
     async def _validate_original(
         self, original: bytes, case: dict[str, str]
     ) -> None:
-        text = await self._extract_original_text(original)
-        if not text.partition("\f")[0].strip():
-            text = await self._extract_original_text(original, ocr_available=True)
+        text = await self._extract_with_caption_ocr(original)
         pages = text.split("\f", 4)
         if not _COURT_HEADING.search(pages[0]):
             raise InvalidDocumentError(

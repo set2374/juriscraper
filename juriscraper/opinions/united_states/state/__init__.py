@@ -166,6 +166,8 @@ __all__ = [
     "ri",
     "ridistct",
     "risuperct",
+    "ritrib",
+    "riwcc",
     "sd",
     "sc",
     "sc_u",

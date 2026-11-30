@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+from collections.abc import Iterable
 from datetime import date, datetime
 from hashlib import sha256
 from typing import cast
@@ -14,6 +15,7 @@ from typing_extensions import override
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.log_tools import make_default_logger
 from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
+from juriscraper.lib.string_utils import convert_date_string
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
@@ -62,6 +64,7 @@ class Site(OpinionSiteLinear):
             "0ea0000e24488486de605000bb92a892a80f40ba5e171dd27bad13066463f37c",
         ),
     }
+    date_receipts: dict[str, tuple[str, str, str]] = {}
     page_size = 500
     request_delay = 1
     publisher_metadata_authoritative = True
@@ -91,13 +94,16 @@ class Site(OpinionSiteLinear):
         types = " OR ".join(
             f"ContentType:{kind}" for kind in self.publication_types
         )
+        court = self.publisher_court
+        if " " in court:
+            court = f'"{court}"'
         query = (
-            f"RIJCourt:{self.publisher_court} AND ({types})"
+            f"RIJCourt:{court} AND ({types})"
             f" AND RefinableDate03>={self.first_day}"
             f" AND RefinableDate03<{self.end_day}"
         )
         parameters = {
-            "querytext": f"'{query}'",
+            "querytext": "'" + query.replace("'", "''") + "'",
             "selectproperties": (
                 "'Path,RIJCourt,ContentType,RIJDateOWSDATE,"
                 "RIJLongTitleOWSMTXT,RIJLongNumberOWSMTXT'"
@@ -198,6 +204,19 @@ class Site(OpinionSiteLinear):
         case["docket"] = corrected
         case["content"] = original
 
+    async def _reconcile_registered_date(self, case) -> None:
+        receipt = self.date_receipts.get(case["url"])
+        if receipt is None or case["date"] != receipt[0]:
+            return
+        _, corrected, digest = receipt
+        case["date"] = corrected
+        original = await self.download_content(
+            case["url"], doctor_is_available=False
+        )
+        if sha256(original).hexdigest() != digest:
+            raise ValueError("Rhode Island date receipt changed")
+        case["content"] = original
+
     @override
     def _get_content(self):
         # The native linear getter assumes that every row has the same
@@ -266,15 +285,36 @@ class Site(OpinionSiteLinear):
                 "Rhode Island register title conflicts with the original caption"
             )
 
+    async def _extract_with_caption_ocr(self, original: bytes) -> str:
+        text = await self._extract_original_text(original)
+        if not text.partition("\f")[0].strip():
+            return await self._extract_original_text(
+                original, ocr_available=True, timeout=90
+            )
+        return text
+
+    @staticmethod
+    def _check_entry_dates(signatures: Iterable[str], filed: str) -> None:
+        try:
+            dates = {convert_date_string(value) for value in signatures}
+        except ValueError as error:
+            raise InvalidDocumentError(
+                "Rhode Island original entry date is unreadable"
+            ) from error
+        if dates and date.fromisoformat(filed) not in dates:
+            raise InvalidDocumentError(
+                "Rhode Island register date conflicts with the original"
+            )
+
     @staticmethod
     async def _extract_original_text(
-        original: bytes, *, ocr_available: bool = False
+        original: bytes, *, ocr_available: bool = False, timeout: int = 20
     ) -> str:
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
         endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
         try:
             # The publisher connection can use an egress proxy. Doctor stays local.
-            async with AsyncClient(trust_env=False, timeout=20) as client:
+            async with AsyncClient(trust_env=False, timeout=timeout) as client:
                 response = await client.post(
                     endpoint,
                     params={"ocr_available": "true"} if ocr_available else None,
