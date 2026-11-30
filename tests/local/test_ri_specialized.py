@@ -4,10 +4,43 @@ from urllib.parse import parse_qs, urlsplit
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.ritrib import Site as TrafficSite
+from juriscraper.opinions.united_states.state.risuperct import Site as RegisterSite
 from juriscraper.opinions.united_states.state.riwcc import Site as CompensationSite
 
 
 class RhodeIslandSpecializedCourtTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compensation_retains_one_identical_alias_and_distinct_versions(self):
+        site = CompensationSite()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        original = {
+            "url": "https://www.courts.ri.gov/Decisions/WCC-2019-08248.pdf",
+            "docket": "2019-08248",
+            "date": "2025-08-05",
+            "name": "Applicant Example v. Employer Example",
+        }
+        alias = {**original, "url": "https://www.courts.ri.gov/Decisions/alias.pdf"}
+        revision = {**original, "url": "https://www.courts.ri.gov/Decisions/revised.pdf"}
+        invalid = {**original, "url": "https://www.courts.ri.gov/Decisions/invalid.pdf"}
+        later = {
+            **original, "url": "https://www.courts.ri.gov/Decisions/later.pdf",
+            "date": "2025-08-06",
+        }
+        site.cases = [original, alias, revision, invalid, later]
+
+        async def download(url, **_options):
+            if url == invalid["url"]:
+                raise InvalidDocumentError("held original")
+            if url == revision["url"]:
+                return b"%PDF-1.5 separately published revision"
+            return b"%PDF-1.5 identical original"
+
+        with (
+            patch.object(RegisterSite, "_process_html", AsyncMock()),
+            patch.object(site, "download_content", AsyncMock(side_effect=download)),
+        ):
+            await site._process_html()
+        self.assertEqual(site.cases, [original, revision, invalid, later])
+
     async def test_traffic_historical_amendment_requires_both_dockets(self):
         site = TrafficSite()
         self.addAsyncCleanup(site.request["session"].aclose)

@@ -1,12 +1,17 @@
 """Rhode Island Workers' Compensation Court decisions."""
 
+import logging
 import re
+from collections import Counter
+from hashlib import sha256
 
 from typing_extensions import override
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.risuperct import Site as RegisterSite
 
+
+logger = logging.getLogger(__name__)
 
 _REGISTER_DOCKET = re.compile(r"((?:19|20)[0-9]{2})-([0-9]{4,6})")
 _DELIMITER = re.compile(r"\s*(?:,\s*(?:and\s+)?|;|\s+and\s+|\s+&\s+)\s*", re.I)
@@ -35,6 +40,32 @@ _ENTRY_DATE = re.compile(
 class Site(RegisterSite):
     publisher_court = "Workers' Compensation"
     docket_receipts = {}
+
+    @override
+    async def _process_html(self):
+        await super()._process_html()
+        # The register returns ascending DocId order. Keep the first URL for
+        # identical originals that share a published decision identity.
+        keys = [(case["docket"], case["date"], case["name"]) for case in self.cases]
+        counts = Counter(keys)
+        originals = {}
+        aliases = set()
+        for case, key in zip(self.cases, keys, strict=True):
+            if counts[key] == 1:
+                continue
+            url = case["url"]
+            try:
+                original = await self.download_content(url, doctor_is_available=False)
+            except InvalidDocumentError:
+                # Let the native scraper report this invalid original normally.
+                continue
+            fingerprint = (key, sha256(original).digest())
+            canonical = originals.setdefault(fingerprint, url)
+            if canonical != url:
+                aliases.add(url)
+                logger.info("Identical Workers' Compensation URL %s aliases %s", url, canonical)
+        if aliases:
+            self.cases[:] = [case for case in self.cases if case["url"] not in aliases]
 
     @override
     async def _reconcile_docket(self, case):
