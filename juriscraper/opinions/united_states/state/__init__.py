@@ -164,6 +164,7 @@ __all__ = [
     "pacommwct",
     "pasuperct",
     "ri",
+    "ridistct",
     "risuperct",
     "sd",
     "sc",

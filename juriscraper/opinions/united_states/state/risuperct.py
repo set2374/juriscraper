@@ -45,6 +45,7 @@ def _party_words(text: str) -> set[str]:
 
 class Site(OpinionSiteLinear):
     endpoint = "https://www.courts.ri.gov/_api/search/query"
+    publisher_court = "Superior"
     publication_types = ("RIJOpinion", "RIJDecision", "RIJPublishedOrder")
     official_pdf = re.compile(
         r"https://www\.courts\.ri\.gov/Decisions/[^/\\?#\r\n]+\.pdf",
@@ -81,7 +82,7 @@ class Site(OpinionSiteLinear):
         year = date.today().year
         self.first_day = date(year - 1, 1, 1)
         self.end_day = date(year + 1, 1, 1)
-        self._registered_titles: dict[str, str] = {}
+        self._registered_cases: dict[str, dict[str, str]] = {}
         self.url = self._page_url(0)
         self.request["headers"]["Accept"] = "application/json;odata=verbose"
         self.request["parameters"]["follow_redirects"] = False
@@ -91,7 +92,7 @@ class Site(OpinionSiteLinear):
             f"ContentType:{kind}" for kind in self.publication_types
         )
         query = (
-            f"RIJCourt:Superior AND ({types})"
+            f"RIJCourt:{self.publisher_court} AND ({types})"
             f" AND RefinableDate03>={self.first_day}"
             f" AND RefinableDate03<{self.end_day}"
         )
@@ -113,7 +114,7 @@ class Site(OpinionSiteLinear):
         fields = {cell["Key"]: cell["Value"] for cell in cells}
         url = fields["Path"]
         if (
-            fields["RIJCourt"] != "Superior"
+            fields["RIJCourt"] != self.publisher_court
             or fields["ContentType"] not in self.publication_types
             or not self.official_pdf.fullmatch(unquote(url))
         ):
@@ -167,9 +168,7 @@ class Site(OpinionSiteLinear):
                     if case["url"] in records:
                         raise ValueError("Duplicate Rhode Island original")
                     records[case["url"]] = case
-            self._registered_titles = {
-                url: case["name"] for url, case in records.items()
-            }
+            self._registered_cases = records
             for case in records.values():
                 await self._reconcile_docket(case)
             self.cases.extend(records.values())
@@ -200,14 +199,21 @@ class Site(OpinionSiteLinear):
         case["content"] = original
 
     @override
+    def _get_content(self):
+        # The native linear getter assumes that every row has the same
+        # optional fields. Only rows with a reviewed receipt carry bytes.
+        originals = [case.get("content") for case in self.cases]
+        return originals if any(originals) else None
+
+    @override
     async def download_content(
         self,
         download_url: str,
         doctor_is_available: bool = True,
         media_root: str = "",
     ) -> bytes:
-        title = self._registered_titles.get(download_url)
-        if title is None:
+        case = self._registered_cases.get(download_url)
+        if case is None:
             raise InvalidDocumentError(
                 "Rhode Island original lacks a register title"
             )
@@ -219,24 +225,51 @@ class Site(OpinionSiteLinear):
                 media_root=media_root,
             ),
         )
-        parties = [
-            _party_words(side) for side in _PARTY_SEPARATOR.split(title, maxsplit=1)
-        ]
-        if (
-            len(parties) == 2
-            and all(parties)
-            and len(parties[0] | parties[1]) >= 3
-        ):
-            try:
-                await self._check_original_caption(original, parties)
-            except InvalidDocumentError as error:
-                logger.warning("%s: %s", download_url, error)
-                raise
+        try:
+            await self._validate_original(original, case)
+        except InvalidDocumentError as error:
+            logger.warning("%s: %s", download_url, error)
+            raise
         return original
 
-    async def _check_original_caption(
-        self, original: bytes, parties: list[set[str]]
+    async def _validate_original(
+        self, original: bytes, case: dict[str, str]
     ) -> None:
+        parties = self._distinctive_parties(case["name"])
+        if not parties:
+            return
+        text = await self._extract_original_text(original)
+        lines = text.partition("\f")[0].splitlines(keepends=True)[:36]
+        heading = "".join(lines)
+        boundary = _BODY_HEADING.search(heading)
+        caption = heading[: boundary.start()] if boundary else "".join(lines[:24])
+        if _COURT_HEADING.search(caption):
+            self._check_parties(caption, parties)
+
+    @staticmethod
+    def _distinctive_parties(title: str) -> list[set[str]]:
+        parties = [
+            _party_words(side)
+            for side in _PARTY_SEPARATOR.split(title, maxsplit=1)
+        ]
+        if len(parties) == 2 and all(parties) and len(parties[0] | parties[1]) >= 3:
+            return parties
+        return []
+
+    @staticmethod
+    def _check_parties(caption: str, parties: list[set[str]]) -> None:
+        if not parties or not _PARTY_SEPARATOR.search(caption):
+            return
+        observed = _party_words(caption)
+        if len(observed) >= 7 and not any(party & observed for party in parties):
+            raise InvalidDocumentError(
+                "Rhode Island register title conflicts with the original caption"
+            )
+
+    @staticmethod
+    async def _extract_original_text(
+        original: bytes, *, ocr_available: bool = False
+    ) -> str:
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
         endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
         try:
@@ -244,6 +277,7 @@ class Site(OpinionSiteLinear):
             async with AsyncClient(trust_env=False, timeout=20) as client:
                 response = await client.post(
                     endpoint,
+                    params={"ocr_available": "true"} if ocr_available else None,
                     files={"file": ("opinion.pdf", original, "application/pdf")},
                 )
                 response.raise_for_status()
@@ -257,17 +291,7 @@ class Site(OpinionSiteLinear):
                 "Rhode Island caption extraction returned invalid text"
             )
 
-        lines = result["content"].partition("\f")[0].splitlines(keepends=True)[:36]
-        heading = "".join(lines)
-        boundary = _BODY_HEADING.search(heading)
-        caption = heading[: boundary.start()] if boundary else "".join(lines[:24])
-        if not (_COURT_HEADING.search(caption) and _PARTY_SEPARATOR.search(caption)):
-            return
-        observed = _party_words(caption)
-        if len(observed) >= 7 and not any(party & observed for party in parties):
-            raise InvalidDocumentError(
-                "Rhode Island register title conflicts with the original caption"
-            )
+        return result["content"]
 
     @override
     @staticmethod

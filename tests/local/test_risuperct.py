@@ -215,6 +215,14 @@ class SuperiorCourtRegisterTests(unittest.IsolatedAsyncioTestCase):
         }
         site = await self.parse({0: page(1, bad_row)}, pdf, receipts)
         self.assertEqual(site[0]["docket_numbers"], "P2-2026-00001")
+        for rows in ((row(2), bad_row), (bad_row, row(2))):
+            with self.subTest(rows=rows):
+                mixed = await self.parse({0: page(2, *rows)}, pdf, receipts)
+                contents = {item["download_urls"]: item.get("content") for item in mixed}
+                self.assertEqual(contents[url], pdf)
+                self.assertIsNone(
+                    contents["https://www.courts.ri.gov/Decisions/P2-2026-0002.pdf"]
+                )
         with self.assertRaisesRegex(ValueError, "original changed"):
             await self.parse({0: page(1, bad_row)}, b"%PDF-1.5 new", receipts)
 
