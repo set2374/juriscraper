@@ -8,7 +8,7 @@ from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.risuperct import Site as RegisterSite
 
 
-_REGISTER_DOCKET = re.compile(r"(20[0-9]{2})-([0-9]{4,6})")
+_REGISTER_DOCKET = re.compile(r"((?:19|20)[0-9]{2})-([0-9]{4,6})")
 _DELIMITER = re.compile(r"\s*(?:,\s*(?:and\s+)?|;|\s+and\s+|\s+&\s+)\s*", re.I)
 _HEADING = re.compile(
     r"STATE OF RHODE\s*ISLAND[\s\S]{0,230}"
@@ -16,7 +16,7 @@ _HEADING = re.compile(
     re.I,
 )
 _PRINTED_DOCKET = re.compile(
-    r"\bW[.\s]*C[.\s]*C[.,\s]*(?:No\.?\s*)?((?:20)?[0-9]{2})"
+    r"\bW[.\s]*C[.\s]*C[.,\s]*(?:No\.?\s*)?((?:19|20)?[0-9]{2})"
     r"\s*[-–—]\s*([0-9]{4,6})\b",
     re.I,
 )
@@ -61,14 +61,17 @@ class Site(RegisterSite):
         # A consolidated PDF can have multiple separately captioned decrees.
         caption = "\n".join(captions)
         printed = {
-            (year[-2:], int(number))
+            (year, int(number))
             for year, number in _PRINTED_DOCKET.findall(caption)
         }
         expected = {
-            (year[-2:], int(number))
+            (year, int(number))
             for year, number in _REGISTER_DOCKET.findall(case["docket"])
         }
-        if not expected.issubset(printed):
+        if any(
+            (year, number) not in printed and (year[-2:], number) not in printed
+            for year, number in expected
+        ):
             raise InvalidDocumentError(
                 "Rhode Island Workers' Compensation docket conflicts with the original"
             )

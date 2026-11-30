@@ -71,6 +71,33 @@ class RhodeIslandSpecializedCourtTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     await site._validate_original(b"%PDF-1.5", case)
 
+    async def test_historical_compensation_year_keeps_a_printed_century(self):
+        site = CompensationSite()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        case = {
+            "docket": "1996-02254",
+            "date": "1999-10-12",
+            "name": "Applicant v. Employer",
+        }
+        await site._reconcile_docket(case)
+        for year in ("96", "1996", "2096"):
+            caption = (
+                "STATE OF RHODE ISLAND\nWORKERS’ COMPENSATION COURT\n"
+                f"Applicant v. Employer ) W.C.C. No. {year}-02254\n"
+                "DECISION\n"
+            )
+            with (
+                self.subTest(year=year),
+                patch.object(
+                    site, "_extract_with_caption_ocr", AsyncMock(return_value=caption)
+                ),
+            ):
+                if year == "2096":
+                    with self.assertRaisesRegex(InvalidDocumentError, "docket conflicts"):
+                        await site._validate_original(b"%PDF-1.5", case)
+                else:
+                    await site._validate_original(b"%PDF-1.5", case)
+
     async def test_traffic_uses_panel_docket_and_signed_date(self):
         site = TrafficSite()
         self.addAsyncCleanup(site.request["session"].aclose)
