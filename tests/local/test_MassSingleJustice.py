@@ -1,11 +1,14 @@
 import unittest
 from datetime import date
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 from lxml import html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.mass_single_justice import Site
+from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
 def result_row(docket, date, url):
@@ -90,6 +93,69 @@ class MassSingleJusticeTest(unittest.TestCase):
         self.assertEqual(parameters["ReleaseDateTo"], ["11/03/2026"])
         with self.assertRaisesRegex(ValueError, "both decision dates"):
             Site(backscrape_start=dates["backscrape_start"])
+
+
+class MassSingleJusticeDownloadTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.site = Site()
+        self.url = (
+            f"{self.site.archive}/Disposition/DownloadDisposition/13"
+            "?dispositionId=19"
+        )
+
+    async def test_retries_only_the_closed_attachment(self):
+        pdf = b"%PDF-1.6 example"
+        fetch = AsyncMock(
+            side_effect=[httpx.RemoteProtocolError("stream closed"), pdf]
+        )
+        with (
+            patch.object(OpinionSiteLinear, "download_content", fetch),
+            patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
+        ):
+            self.assertEqual(
+                await self.site.download_content(self.url, media_root="/source"),
+                pdf,
+            )
+        self.assertEqual(fetch.await_count, 2)
+        fetch.assert_awaited_with(self.url, media_root="/source")
+        self.assertEqual(fetch.await_args_list[0], fetch.await_args_list[1])
+        self.assertEqual(sleep.await_count, 2)
+        sleep.assert_awaited_with(self.site.request_delay)
+
+    async def test_propagates_repeated_protocol_failure(self):
+        fetch = AsyncMock(side_effect=httpx.RemoteProtocolError("stream closed"))
+        with (
+            patch.object(OpinionSiteLinear, "download_content", fetch),
+            patch("asyncio.sleep", new_callable=AsyncMock),
+        ):
+            with self.assertRaises(httpx.RemoteProtocolError):
+                await self.site.download_content(self.url)
+        self.assertEqual(fetch.await_count, 2)
+
+    async def test_does_not_retry_denied_response(self):
+        request = httpx.Request("GET", self.url)
+        response = httpx.Response(403, request=request)
+        fetch = AsyncMock(
+            side_effect=httpx.HTTPStatusError(
+                "forbidden", request=request, response=response
+            )
+        )
+        with (
+            patch.object(OpinionSiteLinear, "download_content", fetch),
+            patch("asyncio.sleep", new_callable=AsyncMock),
+        ):
+            with self.assertRaises(httpx.HTTPStatusError):
+                await self.site.download_content(self.url)
+        fetch.assert_awaited_once_with(self.url)
+
+    async def test_reviewed_original_uses_the_cache(self):
+        pdf = b"%PDF-1.6 reviewed"
+        self.site.reviewed_content[self.url] = pdf
+        with patch.object(
+            OpinionSiteLinear, "download_content", new_callable=AsyncMock
+        ) as fetch:
+            self.assertEqual(await self.site.download_content(self.url), pdf)
+        fetch.assert_not_awaited()
 
 
 if __name__ == "__main__":
