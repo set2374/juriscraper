@@ -1,6 +1,7 @@
 import unittest
 from datetime import date
 from hashlib import sha256
+from unittest.mock import patch
 
 import httpx
 
@@ -66,11 +67,87 @@ class SuperiorCourtRegisterTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=payload)
 
         transport = httpx.MockTransport(respond)
-        async with httpx.AsyncClient(transport=transport) as client:
-            site.request["session"] = client
-            await site.parse()
+        client = httpx.AsyncClient(transport=transport)
+        self.addAsyncCleanup(client.aclose)
+        site.request["session"] = client
+        await site.parse()
         self.assertEqual(site.url, site._page_url(0))
         return site
+
+    def doctor_response(self, pdf, status, payload):
+        def respond(request):
+            self.assertEqual(request.url.path, "/extract/doc/text/")
+            self.assertNotIn("ocr_available", request.url.params)
+            self.assertIn(pdf, request.content)
+            return httpx.Response(status, json=payload)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        return patch(
+            "juriscraper.opinions.united_states.state.risuperct.AsyncClient",
+            return_value=client,
+        )
+
+    async def test_original_caption_admission(self):
+        pdf = b"%PDF-1.5 valid"
+        title = "Lucas Reyes and Alba Reyes v. Mortgage Registration Systems"
+        site = await self.parse(
+            {0: page(1, row(RIJLongTitleOWSMTXT=title))}, pdf
+        )
+        url = site[0]["download_urls"]
+        header = "STATE OF RHODE ISLAND\nPROVIDENCE, SC.   SUPERIOR COURT\n"
+        other_caption = (
+            "DISCOVER BANK, Plaintiff\n v. \n"
+            "DIANA OBRIEN-AUTY, Defendant    Civil Action No. PC-2026-0001\n"
+            "DECISION\nThe case of Lucas Reyes against Mortgage Registration "
+            "Systems is distinguishable.\f"
+        )
+        with self.doctor_response(pdf, 200, {"content": header + other_caption}):
+            with self.assertRaisesRegex(InvalidDocumentError, "conflicts"):
+                await site.download_content(url, doctor_is_available=False)
+
+        for caption in (
+            "LUCAS AND ALBA REYES\n v. \nMORTGAGE REGISTRATION SYSTEMS\n",
+            "LUCAS REYES\n v. \nTHE NEW ENGLAND SERVICING GROUP\n",
+            "IN RE: PETITION OF THE NEW ENGLAND SERVICING GROUP\n",
+            "\f" + header + other_caption,
+        ):
+            with self.subTest(caption=caption):
+                with self.doctor_response(pdf, 200, {"content": header + caption}):
+                    self.assertEqual(
+                        await site.download_content(url, doctor_is_available=False),
+                        pdf,
+                    )
+
+    async def test_unavailable_or_invalid_extraction_fails_closed(self):
+        pdf = b"%PDF-1.5 valid"
+        title = "Kristin and Matthew Riley v. Narragansett Pension Board"
+        site = await self.parse(
+            {0: page(1, row(RIJLongTitleOWSMTXT=title))}, pdf
+        )
+        url = site[0]["download_urls"]
+        for status, payload in ((503, {}), (200, {"content": []})):
+            with self.subTest(status=status):
+                with self.doctor_response(pdf, status, payload):
+                    with self.assertRaisesRegex(InvalidDocumentError, "extraction"):
+                        await site.download_content(url, doctor_is_available=False)
+
+    async def test_conflicting_title_cannot_use_cached_docket_original(self):
+        pdf = b"%PDF-1.5 valid"
+        url = "https://www.courts.ri.gov/Decisions/P2-2026-0001.pdf"
+        bad_row = row(
+            RIJLongNumberOWSMTXT="P2-2006-0001",
+            RIJLongTitleOWSMTXT="Mark and Susan Steele v. South Kingstown",
+        )
+        receipts = {url: ("P2-2006-0001", "P2-2026-0001", sha256(pdf).hexdigest())}
+        caption = (
+            "STATE OF RHODE ISLAND\nPROVIDENCE, SC.   SUPERIOR COURT\n"
+            "KRISTIN RILEY AND MATTHEW RILEY\n v. \nNARRAGANSETT PENSION BOARD\n"
+            "Civil Action No. PC-2026-0001\n"
+            "DECISION\n"
+        )
+        with self.doctor_response(pdf, 200, {"content": caption}):
+            with self.assertRaisesRegex(InvalidDocumentError, "conflicts"):
+                await self.parse({0: page(1, bad_row)}, pdf, receipts)
 
     async def test_all_pages_through_native_normalization(self):
         replies = {0: page(3, row(), row(2)), 2: page(3, row(3))}

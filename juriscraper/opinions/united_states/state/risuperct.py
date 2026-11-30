@@ -1,15 +1,46 @@
 """Rhode Island Superior Court dispositions from the Judiciary register."""
 
 import asyncio
+import os
 import re
 from datetime import date, datetime
 from hashlib import sha256
+from typing import cast
 from urllib.parse import quote, unquote, urlencode
 
+from httpx import AsyncClient, HTTPError
 from typing_extensions import override
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.log_tools import make_default_logger
+from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
+
+
+logger = make_default_logger()
+_PARTY_SEPARATOR = re.compile(r"\s+(?:v(?:s)?\.?|versus)\s+", re.I)
+_WORD = re.compile(r"[a-z]{3,}", re.I)
+_COURT_HEADING = re.compile(
+    r"STATE OF RHODE ISLAND[\s\S]{0,250}\bSUPERIOR COURT\b", re.I
+)
+_BODY_HEADING = re.compile(
+    r"^\s*(?:[A-Z][A-Za-z’.'-]+,[ \t]+(?:C\.J\.|P\.J\.|J\.|M\.)[ \t]+\S"
+    r"|(?:AMENDED |SUPPLEMENTAL )?(?:DECISION|MEMORANDUM|ORDER)"
+    r"(?: AND (?:DECISION|ORDER))?\s*$)",
+    re.M,
+)
+_GENERIC_WORDS = frozenset(
+    """
+    and the for from inc corporation company llc limited associates association state
+    rhode island providence court superior department city town county attorney plaintiff
+    defendant petitioner respondent appellee appellant estate behalf trustee administrator
+    trustees official capacity et al review board council commonwealth formerly known
+    """.split()
+)
+
+
+def _party_words(text: str) -> set[str]:
+    return set(_WORD.findall(text.casefold())) - _GENERIC_WORDS
 
 
 class Site(OpinionSiteLinear):
@@ -50,6 +81,7 @@ class Site(OpinionSiteLinear):
         year = date.today().year
         self.first_day = date(year - 1, 1, 1)
         self.end_day = date(year + 1, 1, 1)
+        self._registered_titles: dict[str, str] = {}
         self.url = self._page_url(0)
         self.request["headers"]["Accept"] = "application/json;odata=verbose"
         self.request["parameters"]["follow_redirects"] = False
@@ -135,6 +167,9 @@ class Site(OpinionSiteLinear):
                     if case["url"] in records:
                         raise ValueError("Duplicate Rhode Island original")
                     records[case["url"]] = case
+            self._registered_titles = {
+                url: case["name"] for url, case in records.items()
+            }
             for case in records.values():
                 await self._reconcile_docket(case)
             self.cases.extend(records.values())
@@ -163,6 +198,76 @@ class Site(OpinionSiteLinear):
             raise ValueError("Rhode Island docket receipt original changed")
         case["docket"] = corrected
         case["content"] = original
+
+    @override
+    async def download_content(
+        self,
+        download_url: str,
+        doctor_is_available: bool = True,
+        media_root: str = "",
+    ) -> bytes:
+        title = self._registered_titles.get(download_url)
+        if title is None:
+            raise InvalidDocumentError(
+                "Rhode Island original lacks a register title"
+            )
+        original = cast(
+            bytes,
+            await super().download_content(
+                download_url,
+                doctor_is_available=doctor_is_available,
+                media_root=media_root,
+            ),
+        )
+        parties = [
+            _party_words(side) for side in _PARTY_SEPARATOR.split(title, maxsplit=1)
+        ]
+        if (
+            len(parties) == 2
+            and all(parties)
+            and len(parties[0] | parties[1]) >= 3
+        ):
+            try:
+                await self._check_original_caption(original, parties)
+            except InvalidDocumentError as error:
+                logger.warning("%s: %s", download_url, error)
+                raise
+        return original
+
+    async def _check_original_caption(
+        self, original: bytes, parties: list[set[str]]
+    ) -> None:
+        host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
+        endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
+        try:
+            # The publisher connection can use an egress proxy. Doctor stays local.
+            async with AsyncClient(trust_env=False, timeout=20) as client:
+                response = await client.post(
+                    endpoint,
+                    files={"file": ("opinion.pdf", original, "application/pdf")},
+                )
+                response.raise_for_status()
+            result = response.json()
+        except (HTTPError, ValueError) as error:
+            raise InvalidDocumentError(
+                "Rhode Island caption extraction failed"
+            ) from error
+        if not isinstance(result, dict) or not isinstance(result.get("content"), str):
+            raise InvalidDocumentError(
+                "Rhode Island caption extraction returned invalid text"
+            )
+
+        lines = result["content"].partition("\f")[0].splitlines(keepends=True)[:36]
+        heading = "".join(lines)
+        boundary = _BODY_HEADING.search(heading)
+        caption = heading[: boundary.start()] if boundary else "".join(lines[:24])
+        if not (_COURT_HEADING.search(caption) and _PARTY_SEPARATOR.search(caption)):
+            return
+        observed = _party_words(caption)
+        if len(observed) >= 7 and not any(party & observed for party in parties):
+            raise InvalidDocumentError(
+                "Rhode Island register title conflicts with the original caption"
+            )
 
     @override
     @staticmethod
