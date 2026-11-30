@@ -10,6 +10,28 @@ from juriscraper.opinions.united_states.state.ridistct import Site
 
 
 class DistrictCourtRegisterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_register_spacing_and_invalid_docket_year(self):
+        site = Site()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        whitespace = {
+            "url": "https://www.courts.ri.gov/Decisions/12-79.pdf",
+            "docket": "AA-2012 - 079",
+        }
+        await site._reconcile_docket(whitespace)
+        self.assertEqual(whitespace["docket"], "AA-2012-079")
+
+        url = "https://www.courts.ri.gov/Decisions/11-62.pdf"
+        original = b"%PDF-1.5 reviewed"
+        corrected = {"url": url, "docket": "AA-1011-0062"}
+        site.docket_receipts = {
+            url: (corrected["docket"], "AA-2011-0062", sha256(original).hexdigest())
+        }
+        with patch.object(site, "download_content", AsyncMock(return_value=original)):
+            await site._reconcile_docket(corrected)
+        self.assertEqual(corrected["docket"], "AA-2011-0062")
+        with self.assertRaisesRegex(ValueError, "Invalid Rhode Island District Court docket"):
+            await site._reconcile_docket({"url": url, "docket": "AA-1010-0062"})
+
     async def test_entered_date_receipt_binds_original_bytes(self):
         site = Site()
         self.addAsyncCleanup(site.request["session"].aclose)

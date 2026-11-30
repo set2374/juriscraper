@@ -10,7 +10,7 @@ from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.risuperct import Site as RegisterSite
 
 
-_REGISTER_DOCKET = re.compile(r"AA-(20[0-9]{2})-([0-9]{1,6})")
+_REGISTER_DOCKET = re.compile(r"AA[ \t]*-[ \t]*(20[0-9]{2})[ \t]*-[ \t]*([0-9]{1,6})")
 _REGISTER_DELIMITER = re.compile(r"\s+(?:and|&)\s+|\s*[,;]\s*", re.I)
 _COURT_HEADING = re.compile(
     r"STATE OF RHODE ISLAND[\s\S]{0,200}\bDISTRICT\s+COURT\b", re.I
@@ -45,12 +45,17 @@ class Site(RegisterSite):
         "https://www.courts.ri.gov/Decisions/10-218.pdf":
             "bbbb91f3f01d0495c2c8dba8a07858b86143703d32955a9c8eb4b63ca4fa6aa9",
     }
-    # Both the signed order and the recommendation give the docket year 2010.
+    # The docket years follow the uploaded orders rather than registry typos.
     docket_receipts = {
         "https://www.courts.ri.gov/Decisions/10-025.pdf": (
             "AA-2020-0025",
             "AA-2010-0025",
             "188b8efbdf58819626fbba7d4c54d239113c4d3af186b4e1d2808c020c578aa0",
+        ),
+        "https://www.courts.ri.gov/Decisions/11-62.pdf": (
+            "AA-1011-0062",
+            "AA-2011-0062",
+            "2ad57c7018cd29769c594e7f46625f5764c1b9eb59e1b58adc399c14e98a20ca",
         ),
     }
     # The entered order and the separately signed recommendation agree.
@@ -66,16 +71,22 @@ class Site(RegisterSite):
     async def _reconcile_docket(self, case):
         # The publisher uses two- and four-digit years in filenames. Verify
         # the docket in the signed caption when downloading each original.
+        docket = case["docket"]
+        receipt = self.docket_receipts.get(case["url"])
+        expected_docket = (
+            receipt[1] if receipt is not None and docket == receipt[0] else docket
+        )
         if not all(
             _REGISTER_DOCKET.fullmatch(number)
-            for number in _REGISTER_DELIMITER.split(case["docket"])
+            for number in _REGISTER_DELIMITER.split(expected_docket)
         ):
             raise ValueError("Invalid Rhode Island District Court docket")
         await self._reconcile_registered_fields(
             case,
-            docket=self.docket_receipts.get(case["url"]),
+            docket=receipt,
             date=self.date_receipts.get(case["url"]),
         )
+        case["docket"] = _REGISTER_DOCKET.sub(r"AA-\1-\2", case["docket"])
 
     @override
     async def _validate_original(
