@@ -2,7 +2,10 @@
 # Date created: 2013-06-03
 # Date updated: 2020-02-25
 
+import asyncio
 import re
+
+from httpx import HTTPStatusError
 
 from typing_extensions import override
 
@@ -16,6 +19,10 @@ class Site(OpinionSiteLinear):
     # Home: https://juddocumentservice.mt.gov/getDailyOrders
     base_url = "https://juddocumentservice.mt.gov"
     download_base = f"{base_url}/getDocByCTrackId?DocId="
+    recheck_all_published_documents = True
+    checkpoint_published_originals = True
+    assess_pdf_text_density = True
+    request_delay = 1.6
     cite_regex = r"((19|20)\d{2}\sMT\s\d{1,3}[A-Z]?)"
 
     # The feed marks some final orders by label and others by operative text.
@@ -36,6 +43,7 @@ class Site(OpinionSiteLinear):
         self.url = f"{self.base_url}/getDailyOrders"
         self.expected_content_types = None
         self.should_have_results = True
+        self.published_original_checkpoint_urls: set[str] = set()
 
     @override
     def _process_html(self) -> None:
@@ -84,9 +92,12 @@ class Site(OpinionSiteLinear):
             else:
                 summary = description
 
+            url = self.download_base + row["cTrackId"]
+            if is_final_order and not is_opinion:
+                self.published_original_checkpoint_urls.add(url)
             self.cases.append(
                 {
-                    "url": self.download_base + row["cTrackId"],
+                    "url": url,
                     "status": status,
                     "date": row["fileDate"],
                     "name": row["title"],
@@ -97,6 +108,27 @@ class Site(OpinionSiteLinear):
                     "summary": summary,
                 }
             )
+
+    @override
+    async def download_content(self, download_url, **kwargs):
+        if download_url not in self.published_original_checkpoint_urls:
+            return await super().download_content(download_url, **kwargs)
+        await asyncio.sleep(self.request_delay)
+        try:
+            return await super().download_content(download_url, **kwargs)
+        except HTTPStatusError as exc:
+            content_type = exc.response.headers.get("content-type", "")
+            is_publisher_error = (
+                exc.response.status_code == 500
+                and str(exc.request.url) == download_url
+                and content_type.split(";", 1)[0].strip().lower()
+                == "application/json"
+            )
+            if not is_publisher_error:
+                raise
+            raise InvalidDocumentError(
+                "Montana publisher returned HTTP 500 for a listed order"
+            ) from exc
 
     @override
     def extract_from_text(self, scraped_text: str) -> ExtractedMetaData:
