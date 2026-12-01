@@ -57,6 +57,48 @@
   },
   {
     "case_dates": "2020-02-25",
+    "case_names": "Matter of Brandon Hartford",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=305034",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "PR 20-0043",
+    "nature_of_suit": "Professional Regulation",
+    "summaries": "Order - Final Disposition: Discipline-Attorney - Brandon Hartford is transferred to disability/inactive status in the Bar of the State of Montana. These disciplinary proceedings are deferred while he is on disability/inactive status.",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
+    "case_dates": "2020-02-25",
+    "case_names": "Matter of Brandon C. Hartford",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=305032",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "PR 19-0242",
+    "nature_of_suit": "Professional Regulation",
+    "summaries": "Order - Final Disposition: Discipline-Attorney - Brandon Hartford is transferred to disability/inactive status in the Bar of the State of Montana. These disciplinary proceedings are deferred while he is on disability/inactive status.",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
+    "case_dates": "2020-02-25",
+    "case_names": "Matter of Brandon C. Hartford",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=305028",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "PR 19-0241",
+    "nature_of_suit": "Professional Regulation",
+    "summaries": "Order - Final Disposition: Discipline-Attorney - Brandon Hartford is transferred to disability/inactive status in the Bar of the State of Montana. These disciplinary proceedings are deferred while he is on disability/inactive status.",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
+    "case_dates": "2020-02-25",
     "case_names": "Marriage of Paschen",
     "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=305020",
     "precedential_statuses": "Unpublished",
@@ -84,6 +126,20 @@
     "authors": "Gustafson"
   },
   {
+    "case_dates": "2020-02-25",
+    "case_names": "City of Whitefish v. A. Martin",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=305030",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "DA 19-0019",
+    "nature_of_suit": "Direct Appeal",
+    "summaries": "Order - Final Disposition: Municipal Court convictions Reversed and this matter is Remanded with instructions to the District Court to set a briefing schedule.",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
     "case_dates": "2020-02-18",
     "case_names": "State v. A. Evans",
     "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=304103",
@@ -96,6 +152,20 @@
     "summaries": "",
     "case_name_shorts": "",
     "authors": "Baker"
+  },
+  {
+    "case_dates": "2020-02-18",
+    "case_names": "Nickerson v. HSBC",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=304128",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "OP 20-0090",
+    "nature_of_suit": "Original Proceeding",
+    "summaries": "Order - Final Disposition: Dismiss - Not Stipulated, Entire Case",
+    "case_name_shorts": "Nickerson",
+    "authors": ""
   },
   {
     "case_dates": "2020-02-18",
@@ -166,5 +236,47 @@
     "summaries": "",
     "case_name_shorts": "Leuchtman",
     "authors": "Mike McGrath"
+  },
+  {
+    "case_dates": "2020-02-18",
+    "case_names": "A.G. and D.G. v. 18th Judicial District",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=304124",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "OP 19-0728",
+    "nature_of_suit": "Original Proceeding",
+    "summaries": "Order - Final Disposition: Deny Petition for Writ of Supervisory Control",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
+    "case_dates": "2020-02-18",
+    "case_names": "A. Insua v. 21st Jud. District",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=304130",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "OP 20-0096",
+    "nature_of_suit": "Original Proceeding",
+    "summaries": "Order - Final Disposition: Deny and Dismiss Petition for Writ of Mandamus",
+    "case_name_shorts": "",
+    "authors": ""
+  },
+  {
+    "case_dates": "2020-02-14",
+    "case_names": "United Food and Commercial Workers v. Bozeman",
+    "download_urls": "https://juddocumentservice.mt.gov/getDocByCTrackId?DocId=303944",
+    "precedential_statuses": "Unpublished",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "dispositions": "",
+    "docket_numbers": "DA 19-0716",
+    "nature_of_suit": "Direct Appeal",
+    "summaries": "Order - Final Disposition: Dismiss - Voluntary or Stipulated",
+    "case_name_shorts": "Bozeman",
+    "authors": ""
   }
 ]

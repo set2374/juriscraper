@@ -18,6 +18,18 @@ class Site(OpinionSiteLinear):
     download_base = f"{base_url}/getDocByCTrackId?DocId="
     cite_regex = r"((19|20)\d{2}\sMT\s\d{1,3}[A-Z]?)"
 
+    # The feed marks some final orders by label and others by operative text.
+    final_order_label = re.compile(r"^Order\s*-\s*Final Disposition\s*:", re.I)
+    operative_order = re.compile(
+        r"^Order\s*-\s*IT IS (?:HEREBY |THEREFORE )?ORDERED\b"
+    )
+    operative_case_disposition = re.compile(
+        r"\b(?:ORDERED\s+that|and)\s+(?:this|the) appeal is "
+        r"(?:hereby )?DISMISSED\b"
+        r"|\b[Tt]his (?:case|matter|proceeding) is (?:hereby )?CLOSED "
+        r"(?:as of|on) this Order['’]s date\b"
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
@@ -29,13 +41,21 @@ class Site(OpinionSiteLinear):
     def _process_html(self) -> None:
         for row in self.html:
             description = row["documentDescription"]
-            if not description.startswith("Opinion"):
-                # skip orders and just do opinions
+            is_opinion = description.startswith("Opinion")
+            is_final_order = self.final_order_label.match(
+                description
+            ) or (
+                self.operative_order.match(description)
+                and self.operative_case_disposition.search(description)
+            )
+            if not is_opinion and not is_final_order:
                 logger.info("Skipping row with description %s", description)
                 continue
 
             status = (
-                "Published" if "Published" in description else "Unpublished"
+                "Published"
+                if is_opinion and "Published" in description
+                else "Unpublished"
             )
 
             docket = row["caseNumber"]
