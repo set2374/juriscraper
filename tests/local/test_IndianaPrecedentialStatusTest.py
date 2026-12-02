@@ -46,6 +46,7 @@ class IndianaPrecedentialStatusTest(TestCase):
         self.assertEqual(parse_qs(urlsplit(published.url).query), {"courtId": ["9530"]})
         params = parse_qs(urlsplit(memorandum.url).query)
         self.assertEqual(params["showMemorandum"], ["true"])
+        self.assertIs(memorandum.publisher_metadata_authoritative, True)
         self.assertIn("fromDate", params)
         self.assertIn("toDate", params)
         memorandum.html = [opinion(isMemorandum=True), opinion(isMemorandum=False)]

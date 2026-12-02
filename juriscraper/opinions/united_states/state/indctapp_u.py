@@ -12,6 +12,7 @@ class Site(indctapp.Site):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.status = "Unpublished"
+        self.publisher_metadata_authoritative = True
         self.should_have_results = False
         today = date.today()
         self.url += "&" + urlencode(
