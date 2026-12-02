@@ -54,11 +54,21 @@ class Site(OpinionSiteLinear):
                 else ""
             )
 
+            status = self.status
+            # The Tax Court determines publication status from the PDF.
+            if status == "Published":
+                memorandum = case.get("isMemorandum")
+                if memorandum is True:
+                    status = "Unpublished"
+                elif memorandum is not False:
+                    status = "Unknown"
+
             self.cases.append(
                 {
                     "name": case["style"],
                     "docket": case["caseNumber"],
                     "date": case["date"],
+                    "status": status,
                     "url": f"https://public.courts.in.gov/Decisions/{case['opinionUrl']}",
                     "disposition": disposition,
                     "lower_court": lower_court,
