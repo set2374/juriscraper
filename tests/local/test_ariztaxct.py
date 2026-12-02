@@ -1,3 +1,4 @@
+from hashlib import sha256
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
 
@@ -8,7 +9,17 @@ from juriscraper.lib.exceptions import (
     InvalidDocumentError,
     UnexpectedContentTypeError,
 )
-from juriscraper.opinions.united_states.state.ariztaxct import Site
+from juriscraper.opinions.united_states.state.ariztaxct import ClerkOriginal, Site
+
+
+LEGACY_URL = "https://superiorcourt.maricopa.gov/media/a1/retired.pdf"
+CLERK_URL = (
+    "https://courtminutes.clerkofcourt.maricopa.gov/docs/Tax/022025/m12345.pdf"
+)
+CLERK_PDF = b"%PDF-1.7\nclerk ruling"
+CLERK_ORIGINAL = ClerkOriginal(
+    "TX2024-000001", "2025-02-02", "A v. B", CLERK_URL, sha256(CLERK_PDF).hexdigest()
+)
 
 
 class ArizonaTaxCourtTest(TestCase):
@@ -60,8 +71,45 @@ class ArizonaTaxCourtTest(TestCase):
         with self.assertRaises(ValueError):
             Site.cleanup_content(b"<html><title>Human Verification</title></html>")
 
+    @patch.object(Site, "clerk_originals", {LEGACY_URL: CLERK_ORIGINAL})
+    def test_approved_relocation_has_same_checkpoint_after_catalogue_update(self):
+        row = '<p><a href="{}">TX2024-000001</a> 2/2/2025 A v. B</p>'
+        original = self.parse_archive(row.format(LEGACY_URL)).cases
+        updated = self.parse_archive(row.format(CLERK_URL)).cases
+        self.assertEqual(original, updated)
+        self.assertEqual(original[0]["url"], CLERK_URL)
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            self.parse_archive(row.format(LEGACY_URL) + row.format(CLERK_URL))
+
+    @patch.object(Site, "clerk_originals", {LEGACY_URL: CLERK_ORIGINAL})
+    def test_relocation_rejects_changed_archive_identity(self):
+        row = f'<p><a href="{LEGACY_URL}">TX2024-000001</a> 2/2/2025 A v. B</p>'
+        for invalid in (
+            row.replace("000001", "000002"),
+            row.replace("2/2/2025", "2/3/2025"),
+            row.replace("A v. B", "C v. D"),
+        ):
+            with self.subTest(row=invalid), self.assertRaisesRegex(
+                ValueError, "identity changed"
+            ):
+                self.parse_archive(invalid)
+
 
 class ArizonaTaxDownloadTest(IsolatedAsyncioTestCase):
+    @patch.object(Site, "clerk_originals", {LEGACY_URL: CLERK_ORIGINAL})
+    async def test_download_accepts_verified_clerk_bytes_and_rejects_another_pdf(self):
+        site = Site()
+        site.request_delay = 0
+        with patch(
+            "juriscraper.OpinionSiteLinear.OpinionSiteLinear.download_content",
+            new_callable=AsyncMock,
+            side_effect=[CLERK_PDF, b"%PDF-1.7\nwrong ruling"],
+        ) as download:
+            self.assertEqual(await site.download_content(CLERK_URL), CLERK_PDF)
+            with self.assertRaisesRegex(ValueError, "clerk original changed"):
+                await site.download_content(CLERK_URL)
+        self.assertEqual(download.await_count, 2)
+
     async def test_unavailable_pdf_is_retryable_but_access_refusal_stops(self):
         site = Site()
         site.request_delay = 0

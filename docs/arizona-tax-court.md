@@ -21,4 +21,27 @@ Root-Cause Review:
 - Blast radius: Activate the registered source under the native sweep and corpus writer locks. Revert the package pin and court flag to roll back configuration.
 ```
 
-The two e-signature dates match the archive’s ruling dates. The original linked for docket TX2012-000883 remains unresolved. The native command can retain valid originals from the same run and keep the missing document visible. The archive provides evidence for its posted selections.
+The two e-signature dates match the archive’s ruling dates. The archive provides evidence for its posted selections.
+
+The native checkpoint uses the public PDF URL, docket and ruling date. When the catalogue still links to a retired file but the same court's clerk publishes the decision at a new URL, a verified replacement supplies the new URL and a SHA-256 for the original. The adapter checks the replacement against the catalogue's complete decision identity and checks the bytes on download. A corrected catalogue link to that same PDF keeps the checkpoint stable.
+
+For docket TX2012-000883, the original catalogue link redirects to an HTML page. The [clerk's minute entry](https://courtminutes.clerkofcourt.maricopa.gov/docs/Tax/042014/m6256896.pdf) identifies the parties and docket and contains the April 10, 2014 ruling on page two. The April 14 electronic filing stamp is distinct from the ruling date used by the catalogue. The full three-page clerk PDF is retained.
+
+```text
+Native-Code-First Review:
+- Need: Load a court-verified replacement for a retired archive URL and retain the native checkpoint on nightly replay.
+- Search: Reviewed the Arizona archive adapter, the linear downloader, the native published-original checkpoint, and the Library's source inventory and repair scripts.
+- Native option: Keep the existing archive parser, native download and checkpoint, original storage, extraction and indexing.
+- Gap: The catalogue points to a retired file and there is no source URL replacement in the native checkpoint.
+- Decision: Resolve verified replacements in the source adapter before native ingestion.
+- Duplication check: The same native writer and checkpoint handle ordinary and relocated originals. No additional collector is used.
+
+Root-Cause Review:
+- Symptom: A listed Arizona Tax Court ruling repeatedly fails PDF intake.
+- Root cause: The official catalogue retains a retired URL that now redirects to a landing page.
+- Evidence: The catalogue identity matches the clerk's April 10 ruling and the clerk PDF is bound to its SHA-256.
+- Scope: Covered replacements share the official catalogue docket, ruling date and caption. A refusal response or a conflicting identity remains an error.
+- Fix strategy: Resolve the verified clerk URL before the native checkpoint, check the downloaded bytes and preserve the archive date.
+- Regression test: Exercise direct and retired URLs, duplicate rows, conflicting identities, changed PDF bytes, and refusal behavior.
+- Blast radius: The Arizona source module only. Roll back by restoring its prior package pin. Previously ingested native records retain their stored originals.
+```
