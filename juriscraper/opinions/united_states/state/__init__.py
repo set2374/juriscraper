@@ -51,6 +51,7 @@ __all__ = [
     "ind",
     "indctapp",
     "indctapp_reclassified",
+    "indctapp_u",
     "indtc",
     "iowa",
     "iowactapp",
