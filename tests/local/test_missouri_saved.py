@@ -15,7 +15,7 @@ from juriscraper.opinions.united_states.state import mo_saved, moctapp_saved
 PDF = b"%PDF-1.7\n1 0 obj\n<</Type/Catalog>>\nendobj\n"
 
 
-def case(court_id, docket, file, data, **overrides):
+def case(court_id, docket, saved_as, data, **overrides):
     row = {
         "court_id": court_id,
         "district": "" if court_id == "mo" else "Western",
@@ -27,8 +27,8 @@ def case(court_id, docket, file, data, **overrides):
         "judge": "Division Three: Thomas N. Chapman, Presiding Judge",
         "author": "Thomas N. Chapman",
         "per_curiam": False,
-        "url": f"https://www.courts.mo.gov/file.jsp?id={docket[-6:]}",
-        "file": file,
+        "url": f"https://www.courts.mo.gov/file.jsp?id={docket[2:]}",
+        "file": saved_as,
         "sha256": hashlib.sha256(data).hexdigest(),
     }
     row.update(overrides)
@@ -77,16 +77,17 @@ class MissouriSavedOpinionTests(unittest.IsolatedAsyncioTestCase):
             {"WD88288-opinion.pdf": appeals, "SC101253-opinion.pdf": supreme},
         )
         site = await self.parse(moctapp_saved, path)
-        self.assertEqual(site.docket_numbers, ["WD88288"])
-        self.assertEqual(site.precedential_statuses, ["Published"])
+        self.assertEqual(list(site.docket_numbers), ["WD88288"])
+        self.assertEqual(list(site.precedential_statuses), ["Published"])
         self.assertEqual(
-            site.download_urls, ["https://www.courts.mo.gov/file.jsp?id=088288"]
+            list(site.download_urls),
+            ["https://www.courts.mo.gov/file.jsp?id=88288"],
         )
         self.assertEqual(
             await site.download_content(site.download_urls[0]), appeals
         )
         court = await self.parse(mo_saved, path)
-        self.assertEqual(court.docket_numbers, ["SC101253"])
+        self.assertEqual(list(court.docket_numbers), ["SC101253"])
         self.assertEqual(court.court_id.split(".")[-1].split("_")[0], "mo")
         self.assertEqual(site.court_id.split(".")[-1].split("_")[0], "moctapp")
 
@@ -108,8 +109,8 @@ class MissouriSavedOpinionTests(unittest.IsolatedAsyncioTestCase):
             {"ED113972-opinion.pdf": data},
         )
         site = await self.parse(moctapp_saved, path)
-        self.assertEqual(site.precedential_statuses, ["Unpublished"])
-        self.assertEqual(site.per_curiam, [True])
+        self.assertEqual(list(site.precedential_statuses), ["Unpublished"])
+        self.assertEqual(list(site.per_curiam), [True])
 
     async def test_a_changed_or_non_pdf_file_is_refused(self):
         path = self.manifest(
