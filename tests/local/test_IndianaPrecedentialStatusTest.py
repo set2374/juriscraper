@@ -1,6 +1,7 @@
 from unittest import TestCase
+from urllib.parse import parse_qs, urlsplit
 
-from juriscraper.opinions.united_states.state import ind, indctapp, indtc
+from juriscraper.opinions.united_states.state import ind, indctapp, indctapp_u, indtc
 
 
 def opinion(**designation):
@@ -37,3 +38,24 @@ class IndianaPrecedentialStatusTest(TestCase):
         site.html = [opinion(isMemorandum=False), opinion(isMemorandum=True)]
         site._process_html()
         self.assertEqual(site._get_precedential_statuses(), ["Unknown", "Unknown"])
+
+
+    def test_supplement_keeps_only_memoranda_and_preserves_published_feed(self):
+        published = indctapp.Site()
+        memorandum = indctapp_u.Site()
+        self.assertEqual(parse_qs(urlsplit(published.url).query), {"courtId": ["9530"]})
+        params = parse_qs(urlsplit(memorandum.url).query)
+        self.assertEqual(params["showMemorandum"], ["true"])
+        self.assertIn("fromDate", params)
+        self.assertIn("toDate", params)
+        memorandum.html = [opinion(isMemorandum=True), opinion(isMemorandum=False)]
+        memorandum._process_html()
+        self.assertEqual(memorandum._get_precedential_statuses(), ["Unpublished"])
+
+    def test_supplement_fails_closed_on_truncated_or_unclassified_results(self):
+        for rows in ([opinion(isMemorandum=True)] * 250, [opinion()]):
+            with self.subTest(rows=len(rows)):
+                site = indctapp_u.Site()
+                site.html = rows
+                with self.assertRaises(ValueError):
+                    site._process_html()
