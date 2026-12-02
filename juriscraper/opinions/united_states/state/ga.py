@@ -14,13 +14,14 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
 class Site(OpinionSiteLinear):
+    current_url_template = "https://www.gasupreme.gov/{}-opinions/"
     url_template = "https://www.gasupreme.us/opinions/{}-opinions/"
     first_opinion_year = 2017
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
-        self.url = self.url_template.format(date.today().year)
+        self.url = self.current_url_template.format(date.today().year)
         self.status = "Published"
         self.make_backscrape_iterable(kwargs)
 
