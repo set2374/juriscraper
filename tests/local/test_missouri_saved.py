@@ -147,6 +147,62 @@ class MissouriSavedOpinionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(InvalidDocumentError):
                     await self.parse(moctapp_saved, path)
 
+    async def test_a_scholar_record_loads_as_html_under_its_scholar_url(self):
+        record = (
+            b"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">"
+            b"<meta name=\"litigus-source\" content=\"Google Scholar via SearchAPI\">"
+            b"</head><body><p>No. WD88602.</p></body></html>\n"
+        )
+        url = mo_saved.SCHOLAR_URL_PREFIX + "588480170213830289"
+        path = self.manifest(
+            [
+                case(
+                    "moctapp",
+                    "WD88602",
+                    "scholar-588480170213830289.html",
+                    record,
+                    url=url,
+                    caselaw_id="588480170213830289",
+                )
+            ],
+            {"scholar-588480170213830289.html": record},
+        )
+        site = await self.parse(moctapp_saved, path)
+        self.assertEqual(list(site.download_urls), [url])
+        self.assertEqual(await site.download_content(url), record)
+
+    async def test_a_scholar_record_must_be_html_and_keyed_by_its_id(self):
+        url = mo_saved.SCHOLAR_URL_PREFIX + "588480170213830289"
+        html = b"<!DOCTYPE html>\n<html><body>record</body></html>\n"
+        path = self.manifest(
+            [
+                case(
+                    "moctapp",
+                    "WD88602",
+                    "scholar.html",
+                    PDF,
+                    url=url,
+                    caselaw_id="588480170213830289",
+                )
+            ],
+            {"scholar.html": PDF},
+        )
+        site = await self.parse(moctapp_saved, path)
+        with self.assertRaises(InvalidDocumentError):
+            await site.download_content(url)  # a PDF where an HTML record belongs
+        for overrides in (
+            {"url": url},  # no caselaw_id
+            {"url": url, "caselaw_id": "1"},  # id and URL disagree
+            {"caselaw_id": "588480170213830289"},  # a court URL with an id
+        ):
+            with self.subTest(**overrides):
+                path = self.manifest(
+                    [case("moctapp", "WD88602", "scholar.html", html, **overrides)],
+                    {"scholar.html": html},
+                )
+                with self.assertRaises(InvalidDocumentError):
+                    await self.parse(moctapp_saved, path)
+
     def test_the_nightly_package_does_not_run_them(self):
         self.assertNotIn("mo_saved", state.__all__)
         self.assertNotIn("moctapp_saved", state.__all__)

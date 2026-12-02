@@ -12,9 +12,13 @@ case and writes the manifest named by ``LITIGUS_MISSOURI_SAVED_MANIFEST``::
        "url": "https://www.courts.mo.gov/file.jsp?id=236600", "file": "SC101253-opinion.pdf",
        "sha256": "..."}]}
 
-Each case keeps the court's own PDF address as its download URL (the opinion's source); the bytes come
-from the saved file beside the manifest, checked against the manifest's digest. Everything after that is
-the engine's ordinary native intake: duplicate checks, native identities, text extraction and indexing.
+Each case keeps its source's address as its download URL: the court's own PDF address for a PDF a person
+saved, or ``https://scholar.google.com/scholar_case?case=<caselaw_id>`` for a Google Scholar case record the
+Library fetched through SearchAPI and wrote as an HTML file (``"caselaw_id"`` in the manifest; such a record
+may have no court URL at all, for a decision the Bar's summaries never listed). The bytes come from the saved
+file beside the manifest, checked against the manifest's digest: a PDF for a court URL, an HTML document for
+a Scholar record. Everything after that is the engine's ordinary native intake: duplicate checks, native
+identities, text extraction and indexing.
 
 Not registered in the package ``__all__``: the nightly sweep never runs it. Run it by its module path when
 a batch of saved files is ready.
@@ -33,6 +37,7 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 MANIFEST_ENV = "LITIGUS_MISSOURI_SAVED_MANIFEST"
 SCHEMA = "litigus-missouri-saved-opinions/1"
 COURT_URL_PREFIX = "https://www.courts.mo.gov/file.jsp?id="
+SCHOLAR_URL_PREFIX = "https://scholar.google.com/scholar_case?case="
 STATUSES = {"Published", "Unpublished"}
 
 
@@ -64,8 +69,12 @@ class Site(OpinionSiteLinear):
             if case["court_id"] != self.manifest_court:
                 continue
             url, path = case["url"], base / case["file"]
+            caselaw_id = str(case.get("caselaw_id") or "")
+            scholar = url.startswith(SCHOLAR_URL_PREFIX)
             if (
-                not url.startswith(COURT_URL_PREFIX)
+                not (url.startswith(COURT_URL_PREFIX) or scholar)
+                or scholar != bool(caselaw_id)
+                or (scholar and (not caselaw_id.isdigit() or url != SCHOLAR_URL_PREFIX + caselaw_id))
                 or case["status"] not in STATUSES
                 or not case["name"].strip()
                 or not case["docket"].strip()
@@ -73,7 +82,7 @@ class Site(OpinionSiteLinear):
                 or path.parent != base
             ):
                 raise InvalidDocumentError(f"Invalid saved Missouri case {case.get('file')!r}")
-            self.saved_files[url] = (path, case["sha256"])
+            self.saved_files[url] = (path, case["sha256"], "html" if scholar else "pdf")
             self.cases.append({
                 "name": case["name"],
                 "docket": case["docket"],
@@ -87,11 +96,12 @@ class Site(OpinionSiteLinear):
 
     @override
     async def download_content(self, download_url, doctor_is_available=True, media_root=""):
-        """The saved file for a listed court URL; never a network request."""
+        """The saved file for a listed court or Scholar URL; never a network request."""
         if download_url not in self.saved_files:
             raise InvalidDocumentError(f"No saved file for {download_url}")
-        path, digest = self.saved_files[download_url]
+        path, digest, kind = self.saved_files[download_url]
         content = path.read_bytes()
-        if not content.startswith(b"%PDF-") or hashlib.sha256(content).hexdigest() != digest:
-            raise InvalidDocumentError(f"{path.name} is not the PDF the manifest checked")
+        opening = b"%PDF-" if kind == "pdf" else b"<!DOCTYPE html"
+        if not content.startswith(opening) or hashlib.sha256(content).hexdigest() != digest:
+            raise InvalidDocumentError(f"{path.name} is not the {kind.upper()} the manifest checked")
         return content
