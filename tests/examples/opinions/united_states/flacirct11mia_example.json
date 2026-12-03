@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "fileId": "30abe2c0-8694-41b3-8df3-4ce19f037de8",
+    "opinionCaseStyle": "Example Company v. City of Miami",
+    "opinionCaseNumber": "2026-10-AP-01",
+    "opinionFiledDate": "2026-10-14T04:00:00Z",
+    "webUrl": "https://jud11.sharepoint.com/example.pdf"
+  },
+  {
+    "id": "2",
+    "fileId": "7ebcb166-5f52-4217-89ee-08bbe4c5af00",
+    "opinionCaseStyle": "Sample Company v. City of Miami",
+    "opinionCaseNumber": "2026-02-AP-01",
+    "opinionFiledDate": "2026-01-09T05:00:00Z"
+  }
+]
