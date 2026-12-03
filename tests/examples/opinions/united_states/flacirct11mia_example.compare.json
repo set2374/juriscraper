@@ -1,0 +1,22 @@
+[
+  {
+    "case_dates": "2026-10-14",
+    "case_names": "Example Company v. City of Miami",
+    "download_urls": "https://api.jud11.flcourts.org/api/appellate/view/30abe2c0-8694-41b3-8df3-4ce19f037de8",
+    "precedential_statuses": "Published",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "docket_numbers": "2026-10-AP-01",
+    "case_name_shorts": ""
+  },
+  {
+    "case_dates": "2026-01-09",
+    "case_names": "Sample Company v. City of Miami",
+    "download_urls": "https://api.jud11.flcourts.org/api/appellate/view/7ebcb166-5f52-4217-89ee-08bbe4c5af00",
+    "precedential_statuses": "Published",
+    "blocked_statuses": false,
+    "date_filed_is_approximate": false,
+    "docket_numbers": "2026-02-AP-01",
+    "case_name_shorts": ""
+  }
+]

@@ -30,6 +30,7 @@ __all__ = [
     "delctcompl",
     "delsuperct",
     "fla",
+    "flacirct11mia",
     "fladistctapp_1",
     "fladistctapp_2",
     "fladistctapp_3",
