@@ -22,6 +22,7 @@ class Site(OpinionSiteLinear):
         self.court_id = self.__module__
         self.url = "https://api.jud11.flcourts.org/api/appellate"
         self.status = "Published"
+        self.expected_content_types.append("application/msword")
 
     @override
     def _process_html(self) -> None:

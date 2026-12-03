@@ -2,8 +2,10 @@ import asyncio
 import logging
 from pathlib import Path
 
+import httpx
 import pytest
 
+from juriscraper.lib.exceptions import UnexpectedContentTypeError
 from juriscraper.opinions.united_states.state.flacirct11mia import Site
 
 FIXTURE = (
@@ -86,3 +88,36 @@ def test_invalid_catalogue_fails_instead_of_reportedly_containing_no_decisions(
     site.html = response
     with pytest.raises(ValueError, match="Miami-Dade appellate catalogue"):
         site._process_html()
+
+
+@pytest.mark.parametrize(
+    ("media_type", "original"),
+    [
+        ("application/pdf", b"%PDF-1.7"),
+        ("application/msword", bytes.fromhex("d0cf11e0a1b11ae1")),
+        ("text/html", b"<html>Unavailable</html>"),
+    ],
+)
+def test_native_download_accepts_publisher_documents(media_type, original):
+    async def download():
+        site = Site()
+        await site.request["session"].aclose()
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                headers={"Content-Type": media_type},
+                content=original,
+            )
+        )
+        async with httpx.AsyncClient(transport=transport) as session:
+            site.request["session"] = session
+            return await site.download_content(
+                f"{site.url}/view/30abe2c0-8694-41b3-8df3-4ce19f037de8",
+                doctor_is_available=False,
+            )
+
+    if media_type == "text/html":
+        with pytest.raises(UnexpectedContentTypeError):
+            asyncio.run(download())
+    else:
+        assert asyncio.run(download()) == original
