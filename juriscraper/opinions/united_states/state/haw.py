@@ -1,8 +1,10 @@
 # Author: Michael Lissner
 # Date created: 2013-05-23
 
+import asyncio
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from typing_extensions import override
 
@@ -17,6 +19,20 @@ logger = make_default_logger()
 class Site(ClusterSite):
     first_opinion_date = datetime(2010, 1, 1)
     days_interval = 1
+    # The publisher can add or replace a document on an older filing date.
+    recheck_all_published_documents = True
+    request_delay = 1.2
+    catalogue_path = "/opinions_and_orders/opinions"
+    listing_rows = "//tr[@class='row-']"
+    publication_mark = re.compile(
+        r"^[\s*]*(NOT\s+)?FOR\s+PUBLICATION\s+IN\s+WEST.{1,155}?PACIFIC\s+REPORTER",
+        re.I | re.S,
+    )
+    unpublished_description = re.compile(
+        r"\(\s*(?:s\.\s*d\.\s*o\.|mem\.\s*op\.|"
+        r"summary disposition order|memorandum opinion)(?=[\s,.)])",
+        re.I,
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -25,9 +41,81 @@ class Site(ClusterSite):
         )
         self.court_id = self.__module__
         self.court_code = "S.Ct"
-        self.status = "Published"
+        self.status = "Unknown"
         self.should_have_results = True
         self.make_backscrape_iterable(kwargs)
+
+    @override
+    async def _download(self, request_dict=None):
+        original_url = self.url
+        initial = await super()._download(request_dict)
+        source = urlsplit(original_url)
+        if source.path != self.catalogue_path:
+            return initial
+
+        filters = self.request["parameters"].get("params") or {}
+        month = filters.get("yr") and filters.get("mo")
+        cutoff = date.min if month else date.today() - timedelta(days=35)
+        query = {key: [str(value)] for key, value in filters.items()}
+        page = initial
+        rows = initial.xpath(self.listing_rows)
+        previous_last = None
+        target = rows[0].getparent() if rows else None
+        try:
+            for page_number in range(1, 13):
+                rows = page.xpath(self.listing_rows)
+                dates = [
+                    datetime.strptime(row.xpath("string(./td[1])").strip(), "%B %d, %Y").date()
+                    for row in rows
+                ]
+                if month and any(
+                    (day.year, day.month) != (int(filters["yr"]), int(filters["mo"]))
+                    for day in dates
+                ):
+                    raise ValueError("Hawaiʻi publisher returned a different month")
+                if dates != sorted(dates, reverse=True) or (
+                    previous_last and (not dates or dates[0] > previous_last)
+                ):
+                    raise ValueError("Hawaiʻi opinion pagination moved while reading")
+                links = page.xpath("//a[contains(normalize-space(.), 'Next »')]/@href")
+                if not links or (dates and dates[-1] < cutoff):
+                    return initial
+                if page_number == 12:
+                    break
+                if len(links) != 1 or not dates or target is None:
+                    raise ValueError("Hawaiʻi publisher returned ambiguous pagination")
+                next_page = urlsplit(links[0])
+                if (
+                    next_page.scheme != "https"
+                    or next_page.netloc != source.netloc
+                    or next_page.path != f"{self.catalogue_path}/page/{page_number + 1}"
+                    or parse_qs(next_page.query) != query
+                    or (next_page.fragment and next_page.fragment != f'038;mo={filters.get("mo")}')
+                ):
+                    raise ValueError("Hawaiʻi opinion pagination escaped the publisher listing")
+                self.url = urlunsplit(("https", source.netloc, next_page.path, "", ""))
+                previous_last = dates[-1]
+                await asyncio.sleep(self.request_delay)
+                page = await super()._download(request_dict)
+                for row in page.xpath(self.listing_rows):
+                    target.append(row.__copy__())
+        finally:
+            self.url = original_url
+        raise ValueError("Hawaiʻi opinion window did not finish within 12 publisher pages")
+
+    @override
+    async def download_content(self, download_url, **kwargs):
+        await asyncio.sleep(self.request_delay)
+        return await super().download_content(download_url, **kwargs)
+
+    @override
+    def extract_from_text(self, scraped_text: str):
+        header = re.split(r"Electronically Filed", scraped_text[:600], maxsplit=1, flags=re.I)[0]
+        marker = self.publication_mark.match(header)
+        if not marker:
+            return {}
+        status = "Unpublished" if marker[1] else "Published"
+        return {"OpinionCluster": {"precedential_status": status}}
 
     @override
     def _process_html(self) -> None:
@@ -82,7 +170,10 @@ class Site(ClusterSite):
                 .split("\t")[0]
                 .split()[0]
             )
+            title_prefix = name_container.xpath(".//p[1]/text()[1]")
+            heading = title_prefix[0] if title_prefix else (name_container.text or "")
             case_dict = {
+                "status": "Unpublished" if self.unpublished_description.search(heading) else self.status,
                 "date": date.text_content(),
                 "name": case_name,
                 "docket": docket,
