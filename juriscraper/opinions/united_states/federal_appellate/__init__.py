@@ -12,6 +12,7 @@ __all__ = [
     "ca9_p",
     "ca9_u",
     "ca10",
+    "ca10_archive",
     "ca11_p",
     "ca11_u",
     "cadc",
