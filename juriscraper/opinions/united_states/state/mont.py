@@ -27,14 +27,27 @@ class Site(OpinionSiteLinear):
 
     # The feed marks some final orders by label and others by operative text.
     final_order_label = re.compile(r"^Order\s*-\s*Final Disposition\s*:", re.I)
+    rehearing_order_label = re.compile(
+        r"^Order\s*-\s*(?:Deny|Grant)\s*-\s*Petition for Rehearing\.?$",
+        re.I,
+    )
     operative_order = re.compile(
-        r"^Order\s*-\s*IT IS (?:HEREBY |THEREFORE )?ORDERED\b"
+        r"^Order\s*-\s*IT IS (?:(?:HEREBY|THEREFORE|NOW) )?ORDERED\b",
+        re.I,
     )
     operative_case_disposition = re.compile(
-        r"\b(?:ORDERED\s+that|and)\s+(?:this|the) appeal is "
-        r"(?:hereby )?DISMISSED\b"
-        r"|\b[Tt]his (?:case|matter|proceeding) is (?:hereby )?CLOSED "
-        r"(?:as of|on) this Order['’]s date\b"
+        r"\b(?:ORDERED(?:\s+that|:\s*\d+\.)|and)\s+(?:this|the) "
+        r"(?:appeal|case|matter|proceeding) is (?:hereby )?DISMISSED\b"
+        r"(?![ ,]+(?:in part|as to|only\b|except\b))"
+        r"|\bthis (?:case|matter|proceeding) is (?:hereby )?CLOSED "
+        r"(?:as of|on) this Order['’]s date\b",
+        re.I,
+    )
+    operative_rehearing_disposition = re.compile(
+        r"\bORDERED\s+that\s+(?:(?:the\s+)|(?:[^.!?;]{1,80}['’]s\s+))?"
+        r"petition for rehearing is (?:hereby )?(?:DENIED|GRANTED)\b"
+        r"(?![ ,]+(?:in part|as to|only\b|except\b))",
+        re.I,
     )
 
     def __init__(self, *args, **kwargs):
@@ -45,17 +58,27 @@ class Site(OpinionSiteLinear):
         self.should_have_results = True
         self.published_original_checkpoint_urls: set[str] = set()
 
+    @classmethod
+    def is_final_order(cls, description: str) -> bool:
+        description = " ".join(description.split())
+        if cls.final_order_label.match(
+            description
+        ) or cls.rehearing_order_label.match(description):
+            return True
+        return bool(
+            cls.operative_order.match(description)
+            and (
+                cls.operative_case_disposition.search(description)
+                or cls.operative_rehearing_disposition.search(description)
+            )
+        )
+
     @override
     def _process_html(self) -> None:
         for row in self.html:
             description = row["documentDescription"]
             is_opinion = description.startswith("Opinion")
-            is_final_order = self.final_order_label.match(
-                description
-            ) or (
-                self.operative_order.match(description)
-                and self.operative_case_disposition.search(description)
-            )
+            is_final_order = self.is_final_order(description)
             if not is_opinion and not is_final_order:
                 logger.info("Skipping row with description %s", description)
                 continue
