@@ -67,11 +67,11 @@ class TestCa10DatedArchive(IsolatedAsyncioTestCase):
             await self.site.parse()
         self.assertEqual(fetch.await_count, 2)
         self.assertEqual(self.site.url, self.first_url)
-        self.assertEqual(self.site.docket_numbers, ["26-1001", "26-1001"])
+        self.assertEqual(self.site.docket_numbers, ("26-1001", "26-1001"))
         self.assertEqual(
-            self.site.case_dates, [date(2026, 12, 2), date(2026, 11, 28)]
+            self.site.case_dates, (date(2026, 12, 2), date(2026, 11, 28))
         )
-        self.assertEqual(self.site.precedential_statuses, ["Unknown", "Unknown"])
+        self.assertEqual(self.site.precedential_statuses, ("Unknown", "Unknown"))
         self.assertEqual(len(set(self.site.download_urls)), 2)
 
     async def test_only_recognized_empty_results_are_accepted(self):
