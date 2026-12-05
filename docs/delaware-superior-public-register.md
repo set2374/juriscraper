@@ -54,3 +54,24 @@ Root-Cause Review:
 - Fix strategy: Add the documented literal patterns and treat a slash as part of a criminal number when matching docket families. Retain existing court, date, privacy and same-day edition checks.
 - Regression test: Cover judgment, legacy and suffixed literals, and demonstrate that a published suffixed or combined ID does not match a partial ID. EX131 replayed 256 captured originals. Eight additional originals qualified, seven docket holds remained, and every previously accepted original still passed.
 - Blast radius: The source adapter only. Database IDs, source URLs and provider watermarks do not change.
+
+### Alternate Superior Court headings
+
+Native-Code-First Review:
+
+- Need: Recognize the court's alternate caption wording in its own signed decisions.
+- Search: Reviewed the existing `COURT` check, `original_matches`, and the EX131 copy of the official Superior register and PDFs.
+- Native option: Extend the existing court identity pattern, with the same verified register, docket, date and privacy checks.
+- Gap: The same court uses both `Superior Court of Delaware` and `Superior Court for the State of Delaware`. The existing pattern accepts only the `of the State of Delaware` form and its variant without `the`.
+- Decision: Add the two literal forms published by the court. A county name must not satisfy the state court check.
+- Duplication check: The existing PDF identity verifier remains the only source of the original's qualification.
+
+Root-Cause Review:
+
+- Symptom: The intake holds otherwise exact original 400360 because it uses `IN AND FOR THE SUPERIOR COURT OF DELAWARE`.
+- Root cause: The court verifier treats one set of caption words as the court's only title.
+- Evidence: Captured originals 400360, 396710, and 391760 use the shorter form. Originals 395900, 387660, and 383200 use `for the State of Delaware`.
+- Scope: Accept affirmative Superior Court of Delaware headings. Chancery, a county court outside Delaware, and cases with conflicting docket numbers, dates, or privacy restrictions remain outside this change.
+- Fix strategy: Match both published forms in the existing court check and keep all other conditions for deciding whether an original may be loaded.
+- Regression test: EX131 passed ten targeted tests and replayed 256 signed originals. Four additional originals passed the identity check, and all 231 previously qualified originals still passed. The controls cover a same-named county, a different court citing the Delaware Superior Court, and docket and date conflicts.
+- Blast radius: The single Delaware Superior source's identity check. No change to publisher access, file ownership, or provider watermarks.

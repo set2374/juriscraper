@@ -20,6 +20,10 @@ ORIGIN = "https://courts.delaware.gov"
 USER_AGENT = "CourtListener"
 MAX_ORIGINAL_BYTES = 16 * 1024 * 1024
 COURT = re.compile(r"SUPERIOR COURT (?:OF THE|OF) STATE OF DELAWARE")
+ALTERNATE_COURT_HEADING = re.compile(
+    r"(?m)^[ \t]*(?:IN (?:AND FOR )?THE )?SUPERIOR\s+COURT\s+"
+    r"(?:OF\s+|FOR\s+THE\s+STATE\s+OF\s+)DELAWARE[ \t]*$"
+)
 CASE_NUMBER = re.compile(
     r"(?<![A-Z0-9/])(?:[A-Z]?[0-9]{2}[A-Z]-[0-9]{2}-[0-9]{3}|"
     r"[A-Z][0-9]{2}J-[0-9]{5}|[0-9]{8}DI|[A-Z]?[0-9]{10}(?:[A-Z](?:/[A-Z])?)?)(?![A-Z0-9/])"
@@ -38,10 +42,11 @@ def normalize(text):
 def original_matches(text, docket, filed):
     pages = text.rstrip("\f").split("\f")
     header = pages[0]
+    top = "\n".join(header.upper().splitlines()[:22])
     docket_numbers = set(CASE_NUMBER.findall(normalize(docket)))
     if (
         not docket_numbers
-        or not COURT.search(normalize(header[:3500]))
+        or not (COURT.search(normalize(header[:3500])) or ALTERNATE_COURT_HEADING.search(top))
         or not docket_numbers.issubset(CASE_NUMBER.findall(normalize(header[:2600])))
         or RESTRICTED.search(header)
     ):
@@ -51,7 +56,6 @@ def original_matches(text, docket, filed):
     day = f"0?{filed.day}"
     calendar = rf"{month}\s+{day},?\s+{filed.year}(?!\d)"
     ordinal = rf"{day}(?:ST|ND|RD|TH)\s+DAY OF\s+{month},?\s+{filed.year}(?!\d)"
-    top = "\n".join(header.upper().splitlines()[:22])
     suffix = normalize(" ".join(pages[-2:]))
     return bool(
         re.search(rf"(?m)^[ \t]*{calendar}[ \t]*$", top)

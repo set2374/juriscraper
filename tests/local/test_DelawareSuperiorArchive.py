@@ -39,6 +39,27 @@ class OriginalIdentityTest(TestCase):
             with self.subTest(body=body):
                 self.assertFalse(original_matches(body, DOCKET, FILED))
 
+    def test_alternate_signed_superior_court_headings(self):
+        for heading in (
+            "IN AND FOR THE SUPERIOR COURT OF DELAWARE",
+            "IN THE SUPERIOR COURT FOR THE STATE OF DELAWARE",
+        ):
+            with self.subTest(heading=heading):
+                body = ORIGINAL.replace("SUPERIOR COURT\nOF THE\nSTATE OF DELAWARE", heading)
+                self.assertTrue(original_matches(body, DOCKET, FILED))
+                self.assertFalse(original_matches(body, "N25C-12-315", FILED))
+                self.assertFalse(original_matches(body, DOCKET, date(2026, 12, 3)))
+
+    def test_delaware_heading_still_requires_the_superior_court(self):
+        for heading in (
+            "IN THE COURT OF CHANCERY OF DELAWARE",
+            "IN THE SUPERIOR COURT OF DELAWARE COUNTY, PENNSYLVANIA",
+            "IN THE COURT OF CHANCERY OF DELAWARE\nAppeal from the Superior Court of Delaware",
+        ):
+            with self.subTest(heading=heading):
+                body = ORIGINAL.replace("SUPERIOR COURT\nOF THE\nSTATE OF DELAWARE", heading)
+                self.assertFalse(original_matches(body, DOCKET, FILED))
+
     def test_ordinal_opening_date_in_an_order(self):
         opening = ORIGINAL.replace("December 4, 2026\n\n", "")
         for sentence in (
