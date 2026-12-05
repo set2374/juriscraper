@@ -1,8 +1,12 @@
 """Official Superior Court of Delaware decisions, including late revisions."""
 
 import asyncio
+import json
 import os
 import re
+from datetime import date, datetime
+from hashlib import sha256
+from stat import S_ISREG
 from time import monotonic
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
@@ -151,6 +155,57 @@ def original_matches(text, docket, filed):
     )
 
 
+def read_catalogue_corrections():
+    """Read exact, reviewed corrections to the publisher's catalogue metadata."""
+    path = os.environ.get("LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS")
+    if not path:
+        return {}
+    try:
+        with open(
+            path, encoding="utf-8",
+            opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK),
+        ) as source:
+            details = os.fstat(source.fileno())
+            if (
+                details.st_uid != 0 or details.st_mode & 0o022
+                or not S_ISREG(details.st_mode) or details.st_size > 1024 * 1024
+            ):
+                raise ValueError("Invalid Delaware correction file ownership or type")
+            packet = json.load(source)
+        if packet["schema_version"] != 1 or not isinstance(packet["corrections"], dict):
+            raise ValueError("Unrecognized Delaware correction format")
+        for url, correction in packet["corrections"].items():
+            if (
+                not delpublicregister.Site.official_pdf.fullmatch(url)
+                or urlsplit(url).netloc != "courts.delaware.gov"
+                or not re.fullmatch(r"[0-9a-f]{64}", correction["pdf_sha256"])
+                or not isinstance(correction["caption"], str) or not correction["caption"].strip()
+            ):
+                raise ValueError("Invalid Delaware correction identity")
+            for key in ("listed", "decision"):
+                identity = correction[key]
+                if not CASE_NUMBER.search(normalize(identity["docket"])):
+                    raise ValueError("Invalid Delaware correction docket")
+                if date.fromisoformat(identity["date"]).isoformat() != identity["date"]:
+                    raise ValueError("Invalid Delaware correction date")
+        return packet["corrections"]
+    except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+        raise InvalidDocumentError("Could not verify Delaware catalogue corrections") from exc
+
+
+def corrected_catalogue_case(case, correction):
+    catalogue = {
+        "docket": case["docket"],
+        "date": datetime.strptime(case["date"], "%m/%d/%Y").date().isoformat(),
+    }
+    if (
+        " ".join(case["name"].split()) != correction["caption"]
+        or catalogue not in (correction["listed"], correction["decision"])
+    ):
+        raise InvalidDocumentError("Delaware catalogue correction no longer matches the publisher row")
+    return {**case, **correction["decision"]}
+
+
 class Site(delpublicregister.Site):
     agency = "Superior Court"
     request_delay = 1.25
@@ -164,6 +219,7 @@ class Site(delpublicregister.Site):
         self.rules = None
         self.next_document_request = 0
         self.publisher_original_hold_count = 0
+        self.catalogue_corrections = {}
 
     @staticmethod
     def publisher_original_aliases(url):
@@ -213,14 +269,28 @@ class Site(delpublicregister.Site):
     @override
     async def _process_html(self):
         await super()._process_html()
+        self.catalogue_corrections = read_catalogue_corrections()
         allowed = []
         for case in self.cases:
-            if self.rules.can_fetch(USER_AGENT, case["url"].lower()):
-                allowed.append(case)
-            else:
+            try:
+                allowed.append(await self.qualify_catalogue_case(case))
+            except InvalidDocumentError as exc:
                 self.publisher_original_hold_count += 1
-                logger.warning("Publisher restricts Delaware original %s", case["url"])
+                logger.warning("Delaware publisher row held: %s (%s)", case["url"], exc)
         self.cases = allowed
+
+    async def qualify_catalogue_case(self, case):
+        url = case["url"]
+        if not self.rules.can_fetch(USER_AGENT, url.lower()):
+            raise InvalidDocumentError("Publisher restricts Delaware original")
+        correction = self.catalogue_corrections.get(url)
+        if not correction:
+            return case
+        corrected = corrected_catalogue_case(case, correction)
+        # Correct identifiers before the native checkpoint sees the row, and
+        # revalidate the scoped publisher bytes even for a stored opinion.
+        await self.download_content(url)
+        return corrected
 
     @override
     async def download_content(
@@ -257,7 +327,11 @@ class Site(delpublicregister.Site):
                 if len(body) > MAX_ORIGINAL_BYTES:
                     raise InvalidDocumentError("Delaware publisher original exceeds the intake bound")
             self.next_document_request = monotonic() + self.request_delay
-        return self.cleanup_content(bytes(body))
+        original = self.cleanup_content(bytes(body))
+        if correction := self.catalogue_corrections.get(download_url):
+            if sha256(original).hexdigest() != correction["pdf_sha256"]:
+                raise InvalidDocumentError("Delaware catalogue correction PDF has changed")
+        return original
 
     async def qualify_publisher_original(self, item, original):
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")

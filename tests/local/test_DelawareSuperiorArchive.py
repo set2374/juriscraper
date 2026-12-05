@@ -1,4 +1,10 @@
 from datetime import date
+from hashlib import sha256
+from pathlib import Path
+import json
+from stat import S_IFREG
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.robotparser import RobotFileParser
@@ -10,6 +16,7 @@ from juriscraper.opinions.united_states.state.delsuperct import (
     ORIGIN,
     Site,
     original_matches,
+    read_catalogue_corrections,
 )
 
 
@@ -235,3 +242,56 @@ class PublisherAccessTest(IsolatedAsyncioTestCase):
                                 headers={"content-type": "text/html"})
             with self.assertRaisesRegex(ValueError, "publisher refusal"):
                 await site.download_content(URL)
+
+
+class CatalogueCorrectionTest(IsolatedAsyncioTestCase):
+    async def correction_site(self, body=b"%PDF-1.7\noriginal", restricted=False):
+        site = Site(transport=MockTransport(lambda request: Response(200, content=body)))
+        self.addAsyncCleanup(site.request["session"].aclose)
+        site.rules = RobotFileParser()
+        rule = "Disallow: /opinions/download.aspx" if restricted else "Allow: /"
+        site.rules.parse(["User-agent: *", rule])
+        site.catalogue_corrections = {URL: {
+            "caption": "Public caption",
+            "listed": {"docket": DOCKET, "date": "2026-12-03"},
+            "decision": {"docket": DOCKET, "date": "2026-12-04"},
+            "pdf_sha256": sha256(b"%PDF-1.7\noriginal").hexdigest(),
+        }}
+        case = {"name": "Public caption", "docket": DOCKET, "date": "12/03/2026", "url": URL}
+        return site, case
+
+    async def test_correction_checks_publisher_bytes_before_admission(self):
+        site, case = await self.correction_site()
+        corrected = await site.qualify_catalogue_case(case)
+        self.assertEqual(corrected["date"], "2026-12-04")
+        self.assertEqual(corrected["docket"], DOCKET)
+        self.assertEqual(case["date"], "12/03/2026")
+
+    async def test_unchanged_catalogue_fields_and_public_permission_are_required(self):
+        site, case = await self.correction_site(b"%PDF-1.7\nchanged")
+        with self.assertRaisesRegex(InvalidDocumentError, "PDF has changed"):
+            await site.qualify_catalogue_case(case)
+        with self.assertRaisesRegex(InvalidDocumentError, "no longer matches"):
+            await site.qualify_catalogue_case({**case, "name": "Different caption"})
+        site, case = await self.correction_site(restricted=True)
+        with self.assertRaisesRegex(InvalidDocumentError, "Publisher restricts"):
+            await site.qualify_catalogue_case(case)
+
+    async def test_correction_file_rejects_bad_metadata_and_writable_packets(self):
+        site, _ = await self.correction_site()
+        packet = {"schema_version": 1, "corrections": site.catalogue_corrections}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "corrections.json"
+            path.write_text(json.dumps(packet))
+            details = SimpleNamespace(st_uid=0, st_mode=S_IFREG | 0o444, st_size=path.stat().st_size)
+            with (patch.dict("os.environ", {"LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS": str(path)}),
+                  patch("juriscraper.opinions.united_states.state.delsuperct.os.fstat", return_value=details)):
+                self.assertEqual(read_catalogue_corrections(), site.catalogue_corrections)
+                details.st_mode |= 0o020
+                with self.assertRaises(InvalidDocumentError):
+                    read_catalogue_corrections()
+                details.st_mode &= ~0o020
+                packet["corrections"][URL]["decision"]["date"] = "2026-12-42"
+                path.write_text(json.dumps(packet))
+                with self.assertRaises(InvalidDocumentError):
+                    read_catalogue_corrections()
