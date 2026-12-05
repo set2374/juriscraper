@@ -39,6 +39,28 @@ class OriginalIdentityTest(TestCase):
             with self.subTest(body=body):
                 self.assertFalse(original_matches(body, DOCKET, FILED))
 
+    def test_ordinal_opening_date_in_an_order(self):
+        opening = ORIGINAL.replace("December 4, 2026\n\n", "")
+        for sentence in (
+            "ORDER\n\nOn this 4th day of December, 2026, upon consideration of the motion",
+            "This 4th day of December 2026, the Court enters the following Order:",
+            "This 4th day of December, 2026, the Court entered the following ORDER:",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertTrue(original_matches(opening + sentence, DOCKET, FILED))
+                self.assertFalse(original_matches(opening + sentence, DOCKET, date(2026, 12, 3)))
+                self.assertFalse(original_matches(opening + sentence, "N25C-12-315", FILED))
+
+    def test_an_ordinal_date_in_background_does_not_prove_issuance(self):
+        opening = ORIGINAL.replace("December 4, 2026\n\n", "Decided: December 3, 2026\n\n")
+        for sentence in (
+            "On this 4th day of December, 2026, upon consideration of the motion",
+            "This 4th day of December 2026, the witness entered the courtroom:",
+            "\fThis 4th day of December 2026, the Court enters the following Order:",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertFalse(original_matches(opening + sentence, DOCKET, FILED))
+
     def test_alternate_links_are_limited_to_the_exact_publisher_document(self):
         self.assertEqual(Site.publisher_original_aliases(URL), (
             URL,

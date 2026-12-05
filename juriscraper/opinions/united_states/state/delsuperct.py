@@ -49,6 +49,7 @@ def original_matches(text, docket, filed):
     month = filed.strftime("%B").upper()
     day = f"0?{filed.day}"
     calendar = rf"{month}\s+{day},?\s+{filed.year}(?!\d)"
+    ordinal = rf"{day}(?:ST|ND|RD|TH)\s+DAY OF\s+{month},?\s+{filed.year}(?!\d)"
     top = "\n".join(header.upper().splitlines()[:22])
     suffix = normalize(" ".join(pages[-2:]))
     return bool(
@@ -57,8 +58,15 @@ def original_matches(text, docket, filed):
             rf"\b(?:DECIDED|DATED|FILED|ENTERED|ISSUED)\s*:\s*{calendar}", header.upper()
         )
         or re.search(
-            rf"\b(?:IT IS SO ORDERED|DATED|ENTERED)\s+THIS\s+"
-            rf"{day}(?:ST|ND|RD|TH)\s+DAY OF\s+{month},?\s+{filed.year}(?!\d)",
+            rf"(?m)^[ \t]*ORDER[ \t]*\n\s*ON THIS\s+{ordinal},?\s+UPON CONSIDERATION OF\b",
+            top,
+        )
+        or re.search(
+            rf"(?m)^[ \t]*THIS\s+{ordinal},?\s+THE COURT ENTER(?:S|ED) THE FOLLOWING ORDER\b",
+            top,
+        )
+        or re.search(
+            rf"\b(?:IT IS SO ORDERED|DATED|ENTERED)\s+THIS\s+{ordinal}",
             suffix,
         )
         or re.search(rf"\b(?:DATED|ENTERED)\s*:\s*{calendar}", suffix)
