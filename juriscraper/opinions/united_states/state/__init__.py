@@ -189,6 +189,7 @@ __all__ = [
     "texbizct",
     "texcrimapp",
     "utah",
+    "utahbizct",
     "utahctapp",
     "va",
     "vactapp_u",
