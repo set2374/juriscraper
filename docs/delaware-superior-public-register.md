@@ -94,3 +94,22 @@ Root-Cause Review:
 - Fix strategy: Recognize exact date markers in their source positions while retaining independent docket and court evidence.
 - Regression test: The unit tests cover all three layouts, wrong dates, background mentions, appendix placement and unsigned requests.
 - Blast radius: The Delaware adapter alone. Runtime rollback restores its previous package under the sweep and provider locks.
+
+### Consolidated captions and public redacted editions
+
+Native-Code-First Review:
+- Need: Qualify decisions whose case caption spans pages and redacted public orders with the documented shortened court heading.
+- Search: Reviewed `delsuperct.original_matches`, the native PDF text service, publisher edition checks and the same-day docket guard.
+- Native option: Use the existing source-verification function, exact issue date, docket matcher, publisher download and archive writer.
+- Gap: Issuance metadata can follow court-formatted caption continuation pages. The public redaction template can omit the word Court from the otherwise fixed heading.
+- Decision: Extend the existing signature of each format. Require fully recognized caption pages followed by issue metadata and an order title. Require the public-edition legend for the shortened heading.
+- Duplication check: No secondary publication scanner, order writer, or date source.
+
+Root-Cause Review:
+- Symptom: The current archive source holds a consolidated opinion and four redacted orders whose docket, public copy and decision dates have been verified.
+- Root cause: The source identity invariant requires a recognized heading and assumes the decision metadata precedes the first page break. The publisher uses two structured multipage caption forms and a fixed redaction variant.
+- Evidence: EX131 `delaware-caption-layouts.ASeXSuiY` records the live publisher, native extraction and docket-policy results for six matching originals.
+- Scope: Formal Delaware Superior caption pages with issue metadata within the first four pages and the documented public redaction heading. Restricted or ambiguous docket families remain held.
+- Fix strategy: Match source format and exact date sequence without processing later body, exhibits or conflicting docket ids. Retain the native publication controller's archive and case-family policy.
+- Regression test: Unit tests cover split redaction legends, conflicting courts or dates, and body and exhibit negatives. EX131 compares the six authenticated originals with the current adapter.
+- Blast radius: Replacing the Delaware module preserves the combined package, checkpoints, privacy decisions and provider watermarks.

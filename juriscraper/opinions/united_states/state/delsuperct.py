@@ -37,9 +37,60 @@ RESTRICTED = re.compile(
 ORDER_CLOSING = r"(?m)^[ \t]*IT IS SO ORDERED\.[ \t]*\r?\n(?:[ \t]*\r?\n)*"
 JUDICIAL_SIGNATURE = r"^[ \t]*/S/[ \t]*[A-Z][^\r\n]*$"
 
+# Some public redactions omit "Court" in the fixed caption heading. Require
+# the public-edition legend in its caption column as corroboration.
+REDACTED_SUPERIOR_HEADING = re.compile(
+    r"\A[ \t\r\n]*IN THE SUPERIOR OF THE STATE OF DELAWARE[ \t]*\r?\n"
+)
+PUBLIC_CAPTION_LEGEND = re.compile(
+    r"(?m)\)[ \t]+REDACTED PUBLIC(?:[ \t]+VERSION|[ \t]*\r?\n[^\r\n]*\)[ \t]+VERSION)[ \t]*$"
+)
+CONTINUED_CAPTION_COURT = re.compile(
+    r"IN THE SUPERIOR COURT (?:OF THE|FOR THE) STATE OF DELAWARE"
+)
+CAPTION_COLUMN = re.compile(r"(?:^|[ \t]{2,})\)(?:[ \t]+(?:C\.A\. NO\..+|[A-Z]{2,5}(?: CCLD)?))?$")
+CONSOLIDATED_CAPTIONS = re.compile(
+    r"(?:[^:\n]{1,150}\nPLAINTIFFS?,[ \t]+C\.A\. NO\. "
+    r"[A-Z][0-9]{2}C-[0-9]{2}-[0-9]{3}(?: [A-Z]{2,5})*\nV\.\n[^:\n]{1,150}"
+    r"\nDEFENDANTS?\.(?:\n|$))+"
+)
+
 
 def normalize(text):
     return " ".join(text.upper().replace("–", "-").replace("—", "-").split())
+
+
+def is_caption_page(text, *, first=False):
+    lines = [line.strip() for line in text.upper().splitlines() if line.strip()]
+    if first:
+        if not lines or not CONTINUED_CAPTION_COURT.fullmatch(lines[0]):
+            return False
+        lines.pop(0)
+    if lines and re.fullmatch(r"(?:II|III)", lines[-1]):
+        lines.pop()
+    return bool(lines) and (
+        all(CAPTION_COLUMN.search(line) for line in lines)
+        or CONSOLIDATED_CAPTIONS.fullmatch("\n".join(lines)) is not None
+    )
+
+
+def continued_caption_date(pages, calendar):
+    if len(pages) < 2:
+        return False
+    date_and_title = re.compile(
+        rf"(?m)^[ \t]*SUBMITTED:[ \t]+[A-Z]+[ \t]+[0-9]{{1,2}},?[ \t]+[0-9]{{4}}[ \t]*\r?\n"
+        rf"(?:[ \t]*\r?\n)*[ \t]*DECIDED:[ \t]+{calendar}[ \t]*\r?\n"
+        r"(?:[ \t]*\r?\n)*[ \t]*(?:MEMORANDUM OPINION(?: AND ORDER)?[ \t]*$|"
+        r"ORDER (?:GRANTING|DENYING|ON) [A-Z])"
+    )
+    for index, page in enumerate(pages[1:4], 1):
+        if not is_caption_page(pages[index - 1], first=index == 1):
+            return False
+        header = page[:3000].upper()
+        match = date_and_title.search(header)
+        if match and is_caption_page(header[:match.start()]):
+            return True
+    return False
 
 
 def original_matches(text, docket, filed):
@@ -47,9 +98,13 @@ def original_matches(text, docket, filed):
     header = pages[0]
     top = "\n".join(header.upper().splitlines()[:22])
     docket_numbers = set(CASE_NUMBER.findall(normalize(docket)))
+    caption, submitted, _ = header[:2600].upper().partition("SUBMITTED:")
     if (
         not docket_numbers
-        or not (COURT.search(normalize(header[:3500])) or ALTERNATE_COURT_HEADING.search(top))
+        or not (
+            COURT.search(normalize(header[:3500])) or ALTERNATE_COURT_HEADING.search(top)
+            or (submitted and REDACTED_SUPERIOR_HEADING.search(caption) and PUBLIC_CAPTION_LEGEND.search(caption))
+        )
         or not docket_numbers.issubset(CASE_NUMBER.findall(normalize(header[:2600])))
         or RESTRICTED.search(header)
     ):
@@ -92,6 +147,7 @@ def original_matches(text, docket, filed):
             suffix,
         )
         or re.search(rf"\b(?:DATED|ENTERED)\s*:\s*{calendar}", suffix)
+        or continued_caption_date(pages, calendar)
     )
 
 

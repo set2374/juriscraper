@@ -60,6 +60,35 @@ class OriginalIdentityTest(TestCase):
                 body = ORIGINAL.replace("SUPERIOR COURT\nOF THE\nSTATE OF DELAWARE", heading)
                 self.assertFalse(original_matches(body, DOCKET, FILED))
 
+    def test_reduced_superior_heading_requires_the_public_caption_legend(self):
+        caption = (
+            "IN THE SUPERIOR OF THE STATE OF DELAWARE\n"
+            f"Plaintiff.                 )   C.A. No. {DOCKET}\n"
+            "Defendant.                 )    REDACTED PUBLIC\n"
+            "Corporation                )    VERSION\n"
+            "Submitted: December 1, 2026\nDecided: December 4, 2026\n"
+        )
+        self.assertTrue(original_matches(caption, DOCKET, FILED))
+        for changed in (caption.replace("REDACTED PUBLIC", "CONFIDENTIAL"),
+                        caption.replace("VERSION", "COPY"),
+                        caption.replace("DELAWARE", "GEORGIA")):
+            self.assertFalse(original_matches(changed, DOCKET, FILED))
+        self.assertFalse(original_matches(caption, "N25C-12-317", FILED))
+
+    def test_continued_caption_uses_only_the_decision_metadata_at_its_end(self):
+        group = "Example, Inc.\nPlaintiffs,   C.A. No. {}\nv.\nRespondent Corp.\nDefendant.\n"
+        first = "IN THE SUPERIOR COURT OF THE STATE OF DELAWARE\n" + group.format(DOCKET)
+        second = group.format("N25C-12-317 MAA") + "ii\n"
+        last = (group.format("N25C-12-318 MAA") + "Submitted: December 1, 2026\n"
+                "Decided: December 4, 2026\nMEMORANDUM OPINION AND ORDER\n"
+                "The motion is denied.")
+        self.assertTrue(original_matches("\f".join((first, second, last)), DOCKET, FILED))
+        for altered_pages in ((first + "The case is dismissed.\n", second, last),
+                              (first, second, last.replace("Decided: December 4", "Decided: December 3")),
+                              (first, second, last.replace("MEMORANDUM OPINION AND ORDER", "EXHIBIT A")),
+                              (first, second, second, second, last)):
+            self.assertFalse(original_matches("\f".join(altered_pages), DOCKET, FILED))
+
     def test_ordinal_opening_date_in_an_order(self):
         opening = ORIGINAL.replace("December 4, 2026\n\n", "")
         for sentence in (
