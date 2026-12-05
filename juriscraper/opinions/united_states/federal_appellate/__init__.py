@@ -11,6 +11,8 @@ __all__ = [
     "ca8",
     "ca9_p",
     "ca9_u",
+    "ca9_catalogue_p",
+    "ca9_catalogue_u",
     "ca10",
     "ca11_p",
     "ca11_u",
