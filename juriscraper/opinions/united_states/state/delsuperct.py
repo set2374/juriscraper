@@ -34,6 +34,9 @@ RESTRICTED = re.compile(
     re.I | re.M,
 )
 
+ORDER_CLOSING = r"(?m)^[ \t]*IT IS SO ORDERED\.[ \t]*\r?\n(?:[ \t]*\r?\n)*"
+JUDICIAL_SIGNATURE = r"^[ \t]*/S/[ \t]*[A-Z][^\r\n]*$"
+
 
 def normalize(text):
     return " ".join(text.upper().replace("–", "-").replace("—", "-").split())
@@ -57,6 +60,7 @@ def original_matches(text, docket, filed):
     calendar = rf"{month}\s+{day},?\s+{filed.year}(?!\d)"
     ordinal = rf"{day}(?:ST|ND|RD|TH)\s+DAY OF\s+{month},?\s+{filed.year}(?!\d)"
     suffix = normalize(" ".join(pages[-2:]))
+    final_page = pages[-1].upper()
     return bool(
         re.search(rf"(?m)^[ \t]*{calendar}[ \t]*$", top)
         or re.search(
@@ -69,6 +73,19 @@ def original_matches(text, docket, filed):
         or re.search(
             rf"(?m)^[ \t]*THIS\s+{ordinal},?\s+THE COURT ENTER(?:S|ED) THE FOLLOWING ORDER\b",
             top,
+        )
+        or re.search(rf"(?m)^[ \t]*ISSUED ON[ \t]+{calendar}[ \t]*$", top)
+        or re.search(
+            rf"{ORDER_CLOSING}[ \t]*{calendar}\.?[ \t]*\r?\n(?:[ \t]*\r?\n)*{JUDICIAL_SIGNATURE}",
+            final_page,
+        )
+        or (
+            re.search(
+                rf"(?m)^[ \t]*ORDER REGARDING[^\r\n]+[ \t]*\r?\n[ \t\r\n]*"
+                rf"THIS[ \t]+{ordinal},?[ \t]+AT THE REQUEST OF (?:PLAINTIFF|DEFENDANT)\b",
+                header.upper()[:2600],
+            )
+            and re.search(rf"{ORDER_CLOSING}{JUDICIAL_SIGNATURE}", final_page)
         )
         or re.search(
             rf"\b(?:IT IS SO ORDERED|DATED|ENTERED)\s+THIS\s+{ordinal}",

@@ -82,6 +82,30 @@ class OriginalIdentityTest(TestCase):
             with self.subTest(sentence=sentence):
                 self.assertFalse(original_matches(opening + sentence, DOCKET, FILED))
 
+    def test_issued_on_heading_distinguishes_the_redaction_date(self):
+        body = ORIGINAL.replace("December 4, 2026", "Issued on December 4, 2026\nRedacted on December 7, 2026")
+        self.assertTrue(original_matches(body, DOCKET, FILED))
+        self.assertFalse(original_matches(body, DOCKET, date(2026, 12, 7)))
+        self.assertFalse(original_matches(body.replace("Issued on", "The motion was issued on"), DOCKET, FILED))
+
+    def test_date_between_order_and_signature_is_required_in_the_final_page(self):
+        opening = ORIGINAL.replace("December 4, 2026\n\n", "")
+        footer = "\fIT IS SO ORDERED.\n\nDecember 4, 2026.\n\n    /s/Jane Smith\n"
+        self.assertTrue(original_matches(opening + footer, DOCKET, FILED))
+        for changed in (footer.replace("December 4", "December 3"), footer.replace("/s/Jane Smith", "cc: Counsel"),
+                        footer + "\fAn appendix with no signature."):
+            self.assertFalse(original_matches(opening + changed, DOCKET, FILED))
+
+    def test_request_order_date_requires_the_actual_signed_disposition(self):
+        opening = ORIGINAL.replace("December 4, 2026\n\n", "").replace("Opinion and Order", "")
+        body = (opening + "ORDER REGARDING AFFIDAVIT OF MERIT\n\n"
+                "This 4th day of December, 2026, at the request of Defendant Example, the court rules.")
+        footer = "\fIT IS SO ORDERED.\n\n    /s/ Jane Smith\n"
+        self.assertTrue(original_matches(body + footer, DOCKET, FILED))
+        self.assertFalse(original_matches(body, DOCKET, FILED))
+        self.assertFalse(original_matches(body.replace("at the request of Defendant", "the witness testified for")
+                                          + footer, DOCKET, FILED))
+
     def test_literal_judgment_and_criminal_numbers(self):
         for docket in ("N24J-01079 SPL", "91009357DI", "1506014357A", "2002007001A/B"):
             with self.subTest(docket=docket):

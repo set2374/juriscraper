@@ -75,3 +75,22 @@ Root-Cause Review:
 - Fix strategy: Match both published forms in the existing court check and keep all other conditions for deciding whether an original may be loaded.
 - Regression test: EX131 passed ten targeted tests and replayed 256 signed originals. Four additional originals passed the identity check, and all 231 previously qualified originals still passed. The controls cover a same-named county, a different court citing the Delaware Superior Court, and docket and date conflicts.
 - Blast radius: The single Delaware Superior source's identity check. No change to publisher access, file ownership, or provider watermarks.
+
+### Issuance dates in signed order layouts
+
+Native-Code-First Review:
+- Need: Qualify matching public originals with a decision date in their signed order layout.
+- Search: Reviewed `delsuperct.original_matches`, the native document extractor, public-register date fields and post-qualification docket binding.
+- Native option: Reuse the current native original verifier, publisher controls, and ingestion guard.
+- Gap: The source prints an issued-on label, places the calendar date between its ordering clause and signature, or puts the date in the opening of a signed request order.
+- Decision: Extend the exact-date predicates only at those positions, keeping the court, docket, publisher and case-family guards.
+- Duplication check: No independent parser, loader or downloader.
+
+Root-Cause Review:
+- Symptom: Delaware originals with matching docket and date were held because their dates were outside the recognized issuance shapes.
+- Root cause: The source identity invariant treated regular colon-marked dates and a limited subset of ordinal sentences as the only evidence of issuance.
+- Evidence: EX131 audit `delaware-publisher-order-evidence.BwDF8kx8` records original bytes and the printed issue dates, with catalogue-date disagreements distinguished from format mismatches.
+- Scope: Issued-on title lines, ordered-and-signed final page dates, and signed request-order openings. The existing restrictions and docket and date conflicts still fail closed.
+- Fix strategy: Recognize exact date markers in their source positions while retaining independent docket and court evidence.
+- Regression test: The unit tests cover all three layouts, wrong dates, background mentions, appendix placement and unsigned requests.
+- Blast radius: The Delaware adapter alone. Runtime rollback restores its previous package under the sweep and provider locks.
