@@ -61,6 +61,20 @@ class OriginalIdentityTest(TestCase):
             with self.subTest(sentence=sentence):
                 self.assertFalse(original_matches(opening + sentence, DOCKET, FILED))
 
+    def test_literal_judgment_and_criminal_numbers(self):
+        for docket in ("N24J-01079 SPL", "91009357DI", "1506014357A", "2002007001A/B"):
+            with self.subTest(docket=docket):
+                self.assertTrue(original_matches(ORIGINAL.replace(DOCKET, docket), docket, FILED))
+
+    def test_criminal_suffixes_are_not_interchangeable(self):
+        first = "2002007001A"
+        combined = f"{first}/B"
+        for listed, signed in ((first, combined), (combined, first), (first, "2002007001"),
+                               ("1602015453AB", "1602015453A & B")):
+            with self.subTest(listed=listed, signed=signed):
+                self.assertFalse(original_matches(ORIGINAL.replace(DOCKET, signed), listed, FILED))
+        self.assertEqual(Site.publisher_docket_family(first), r"(^|[^[:alnum:]/])(2002007001A)([^[:alnum:]/]|$)")
+
     def test_alternate_links_are_limited_to_the_exact_publisher_document(self):
         self.assertEqual(Site.publisher_original_aliases(URL), (
             URL,

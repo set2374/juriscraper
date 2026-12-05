@@ -35,3 +35,22 @@ Root-Cause Review:
 - Fix strategy: Add the two opening forms to the existing date check and retain all existing court, docket, privacy and date bounds.
 - Regression test: Cover both forms, a later page with similar language, an unrelated ordinal date, and mismatched dates and dockets. EX131 replayed 256 captured originals. Six additional dates verified, twelve date holds remained, and every previously accepted original still passed.
 - Blast radius: One additional date format in the Delaware Superior PDF identity check. No provider delta or opinion checkpoint changes.
+
+### Literal docket numbers on the register and the original
+
+Native-Code-First Review:
+- Need: Match literal judgment-docket and criminal identifiers already published in both the Superior register and signed files.
+- Search: Reviewed `CASE_NUMBER`, `original_matches`, `publisher_docket_family`, and the EX131 original-PDF archive.
+- Native option: Extend the shared token pattern in the existing adapter. Keep the current native case identity, database family check and writer.
+- Gap: The current alternatives recognize civil-style numbers and ten digits. They exclude the documented J docket format, legacy DI numbers, and criminal suffixes.
+- Decision: Recognize the three verified forms without rewriting their values. Keep slash-separated suffixes in a single identity token.
+- Duplication check: The PDF verification and native docket-family check still use the same token list.
+
+Root-Cause Review:
+- Symptom: Exact originals are held because their docket numbers have a format the verifier cannot tokenize.
+- Root cause: The verifier assumes each number has one of two fixed shapes. The docket-family expression also treats a slash as a separator, which would let a suffix be mistaken for a combined identifier.
+- Evidence: PDFs and register rows for 396930 and 389670 have J dockets. 400060 and 374600 use the legacy DI form. 397690, 398990 and 375540 use literal criminal suffixes. Counterexamples 401270 and 394710 differ from the PDF numbers, and 395090 presents a conflicting combined form.
+- Scope: Keep literal publisher identifiers. Different digits, missing suffixes, forms expanded by inference, and genuine PDF/register disagreements remain held.
+- Fix strategy: Add the documented literal patterns and treat a slash as part of a criminal number when matching docket families. Retain existing court, date, privacy and same-day edition checks.
+- Regression test: Cover judgment, legacy and suffixed literals, and demonstrate that a published suffixed or combined ID does not match a partial ID. EX131 replayed 256 captured originals. Eight additional originals qualified, seven docket holds remained, and every previously accepted original still passed.
+- Blast radius: The source adapter only. Database IDs, source URLs and provider watermarks do not change.

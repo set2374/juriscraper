@@ -21,7 +21,8 @@ USER_AGENT = "CourtListener"
 MAX_ORIGINAL_BYTES = 16 * 1024 * 1024
 COURT = re.compile(r"SUPERIOR COURT (?:OF THE|OF) STATE OF DELAWARE")
 CASE_NUMBER = re.compile(
-    r"(?<![A-Z0-9])(?:[A-Z]?[0-9]{2}[A-Z]-[0-9]{2}-[0-9]{3}|[A-Z]?[0-9]{10})(?![A-Z0-9])"
+    r"(?<![A-Z0-9/])(?:[A-Z]?[0-9]{2}[A-Z]-[0-9]{2}-[0-9]{3}|"
+    r"[A-Z][0-9]{2}J-[0-9]{5}|[0-9]{8}DI|[A-Z]?[0-9]{10}(?:[A-Z](?:/[A-Z])?)?)(?![A-Z0-9/])"
 )
 RESTRICTED = re.compile(
     r"^\s*(?:FILED UNDER SEAL|SEALED COPY|SEALED VERSION|CONFIDENTIAL VERSION|"
@@ -104,7 +105,7 @@ class Site(delpublicregister.Site):
         if not tokens:
             raise InvalidDocumentError("Delaware publisher docket family is indeterminate")
         pattern = "|".join(re.escape(token) for token in tokens)
-        return rf"(^|[^[:alnum:]])({pattern})([^[:alnum:]]|$)"
+        return rf"(^|[^[:alnum:]/])({pattern})([^[:alnum:]/]|$)"
 
     @override
     async def _download(self, request_dict=None):
