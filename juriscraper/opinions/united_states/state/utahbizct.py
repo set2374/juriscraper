@@ -28,6 +28,12 @@ COURT_HEADING = re.compile(r"\bBUSINESS\s*(?:AND|&)\s*CHANCERY\s+COURT\b", re.I)
 DOCKET_LABEL = re.compile(
     r"\b(?:(?:CIVIL|CASE)\s+(?:NO\.?|NUMBER)|NO\.)[ :.#]*(\d{9})(?!\d)", re.I
 )
+SHORT_CIVIL_LABEL = re.compile(
+    r"\bCIVIL(?:[ \t]+(?:NO\.?|NUMBER))?[ \t:]+(\d{8})\b", re.I
+)
+CAPTION_SEPARATOR = re.compile(r"\bv(?:s)?\.?\s+(?=\w)", re.I)
+DOCUMENT_CAPTION_SEPARATOR = re.compile(r"^[ \t]*v(?:s)?\.?[ \t]*$", re.I | re.M)
+CAPTION_FILLER = {"al", "and", "company", "corp", "et", "inc", "llc", "of", "the"}
 MAX_PDF_BYTES = 15 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 96 * 1024 * 1024
 
@@ -90,9 +96,40 @@ def catalogue_rows(tree, year):
     return rows
 
 
-def original_matches(text, docket, date):
+def short_caption_matches(heading, catalogue_name):
+    """Confirm both party names from the catalogue in their document roles."""
+    catalogue_sides = CAPTION_SEPARATOR.split(catalogue_name)
+    document_sides = DOCUMENT_CAPTION_SEPARATOR.split(heading, maxsplit=1)
+    if len(catalogue_sides) != 2 or len(document_sides) != 2:
+        return False
+    for catalogue_side, document_side, role in zip(catalogue_sides, document_sides, ("Plaintiffs?", "Defendants?")):
+        end_of_party = re.search(rf"\b{role}\b\s*[,.;:]|^[ \t]*{role}[ \t]*$", document_side, re.I | re.M)
+        if not end_of_party:
+            return False
+        party = set(re.findall(r"[^\W\d_]+", catalogue_side.casefold())) - CAPTION_FILLER
+        document_words = set(re.findall(r"[^\W\d_]+", document_side[:end_of_party.start()].casefold()))
+        if len(party) < 2 or not party <= document_words:
+            return False
+    return True
+
+
+def original_matches(text, docket, date, catalogue_name=""):
     heading = text.partition("\f")[0][:8000]
-    if not COURT_HEADING.search(heading) or set(DOCKET_LABEL.findall(heading)) != {docket.split("-")[0]}:
+    court = COURT_HEADING.search(heading)
+    if not court:
+        return False
+    number = docket.split("-")[0]
+    printed = set(DOCKET_LABEL.findall(heading))
+    caption = heading[court.end():][:1600]
+    short_number = number[:4] + number[5:]
+    if printed:
+        if printed != {number}:
+            return False
+    elif not (
+        number[4:5] == "0"
+        and set(SHORT_CIVIL_LABEL.findall(caption)) == {short_number}
+        and short_caption_matches(caption, catalogue_name)
+    ):
         return False
     month = date.strftime("%B")
     day = f"0?{date.day}"
@@ -171,7 +208,7 @@ class Site(OpinionSiteLinear):
                 text = await self._original_text(doctor, original) if original else ""
                 matches = [
                     (identity, case) for identity, case in candidates
-                    if original_matches(text, *identity[:2])
+                    if original_matches(text, *identity[:2], case["name"])
                 ]
                 if len(matches) == 1:
                     total_bytes += len(original)

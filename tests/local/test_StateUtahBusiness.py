@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 from httpx import AsyncClient, HTTPStatusError, MockTransport, Response
 from lxml.html import fromstring
 
-from juriscraper.opinions.united_states.state.utahbizct import ORDERS, Site
+from juriscraper.opinions.united_states.state.utahbizct import ORDERS, Site, original_matches
 
 
 def row(docket, sequence, filename):
@@ -16,6 +16,24 @@ def row(docket, sequence, filename):
 
 
 class UtahBusinessOrdersTest(IsolatedAsyncioTestCase):
+    def test_short_civil_case_number_requires_both_caption_roles_and_distinctive_names(self):
+        text = (
+            "IN THE BUSINESS AND CHANCERY COURT\n"
+            "Alice Jane Example and Dana Shopper,\nPlaintiffs,\n"
+            "vs.\nJoey Sample, individually and Sample Holdings LLC,\nCivil 24020001\nDefendants,\n"
+            "Dated: November 14, 2025\n"
+        )
+        filed = date(2025, 11, 14)
+        name = "EXAMPLE, ALICE, et al. vs. SAMPLE, JOEY, et al."
+        self.assertTrue(original_matches(text, "240200001-CF", filed, name))
+        self.assertFalse(original_matches(text, "240200010-CF", filed, name))
+        self.assertFalse(original_matches(text, "240200001-CF", date(2025, 11, 13), name))
+        self.assertFalse(original_matches(text, "240200001-CF", filed, "Sample, Joey v. Example, Alice"))
+        self.assertFalse(original_matches(text + "RIVERWALK INVESTMENTS", "240200001-CF", filed,
+                                          "Example, Alice v. Riverwalk Investments"))
+        self.assertFalse(original_matches(text.replace("Civil 24020001", "Civil 24020001\nCase No. 240200007"),
+                                          "240200001-CF", filed, name))
+
     async def test_preserves_same_day_orders_and_counts_every_unverified_row(self):
         site = Site()
         self.addAsyncCleanup(site.request["session"].aclose)
