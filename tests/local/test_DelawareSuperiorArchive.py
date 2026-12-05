@@ -1,0 +1,85 @@
+from datetime import date
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, patch
+from urllib.robotparser import RobotFileParser
+
+from httpx import HTTPStatusError, MockTransport, Response
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.opinions.united_states.state.delsuperct import (
+    ORIGIN,
+    Site,
+    original_matches,
+)
+
+
+DOCKET = "N25C-12-316 MAA CCLD"
+FILED = date(2026, 12, 4)
+URL = ORIGIN + "/opinions/download.aspx?id=404420"
+ORIGINAL = f"""SUPERIOR COURT
+OF THE
+STATE OF DELAWARE
+
+December 4, 2026
+
+C.A. No. {DOCKET}
+Opinion and Order
+"""
+
+
+class OriginalIdentityTest(TestCase):
+    def test_original_requires_issued_date_and_same_court_and_docket(self):
+        self.assertTrue(original_matches(ORIGINAL, DOCKET, FILED))
+        for body in (
+            ORIGINAL.replace("STATE OF DELAWARE", "STATE OF GEORGIA"),
+            ORIGINAL.replace("N25C-12-316", "N25C-12-3160"),
+            ORIGINAL.replace("December 4, 2026", "Submitted: December 4, 2026"),
+            "SEALED VERSION\n" + ORIGINAL,
+        ):
+            with self.subTest(body=body):
+                self.assertFalse(original_matches(body, DOCKET, FILED))
+
+    def test_alternate_links_are_limited_to_the_exact_publisher_document(self):
+        self.assertEqual(Site.publisher_original_aliases(URL), (
+            URL,
+            ORIGIN + "/Opinions/Download.aspx?id=404420",
+            "http://courts.delaware.gov/Opinions/Download.aspx?id=404420",
+        ))
+
+
+class PublisherAccessTest(IsolatedAsyncioTestCase):
+    async def test_robots_restriction_is_checked_across_case_variants(self):
+        visits = []
+
+        def handle(request):
+            visits.append(str(request.url))
+            return Response(200, text="User-agent: *\nDisallow: /Opinions/Download.aspx?ID=404420\nDisallow: /Opinions/List.aspx\n")
+
+        site = Site(transport=MockTransport(handle))
+        self.addAsyncCleanup(site.request["session"].aclose)
+        with patch("juriscraper.opinions.united_states.state.delsuperct.asyncio.sleep", new_callable=AsyncMock):
+            with self.assertRaisesRegex(ValueError, "disallows the Superior register"):
+                await site._download()
+        with self.assertRaises(InvalidDocumentError):
+            await site.download_content(URL)
+        self.assertEqual(visits, [ORIGIN + "/robots.txt"])
+
+    async def test_refusal_and_noindex_have_distinct_dispositions(self):
+        def handle(request):
+            return response
+
+        site = Site(transport=MockTransport(handle))
+        self.addAsyncCleanup(site.request["session"].aclose)
+        site.rules = RobotFileParser()
+        site.rules.parse(["User-agent: *", "Allow: /"])
+        with patch("juriscraper.opinions.united_states.state.delsuperct.asyncio.sleep", new_callable=AsyncMock):
+            response = Response(200, content=b"%PDF-1.7\n", headers={"X-Robots-Tag": "noindex"})
+            with self.assertRaisesRegex(InvalidDocumentError, "restricts indexing"):
+                await site.download_content(URL)
+            response = Response(403)
+            with self.assertRaises(HTTPStatusError):
+                await site.download_content(URL)
+            response = Response(200, content=b"<html>Challenge</html>",
+                                headers={"content-type": "text/html"})
+            with self.assertRaisesRegex(ValueError, "publisher refusal"):
+                await site.download_content(URL)
