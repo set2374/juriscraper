@@ -262,12 +262,21 @@ class Site(delpublicregister.Site):
     async def qualify_publisher_original(self, item, original):
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
         endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
+        files = {"file": ("order.pdf", original, "application/pdf")}
         async with AsyncClient(trust_env=False, timeout=25) as doctor:
-            output = await doctor.post(
-                endpoint, files={"file": ("order.pdf", original, "application/pdf")}
-            )
+            output = await doctor.post(endpoint, files=files)
             output.raise_for_status()
-        text = output.json().get("content")
+            text = output.json().get("content")
+            if isinstance(text, str) and not text.strip():
+                # Request the same native OCR used later by the opinion worker.
+                output = await doctor.post(
+                    endpoint, files=files, params={"ocr_available": True}, timeout=120
+                )
+                output.raise_for_status()
+                extraction = output.json()
+                if extraction.get("extracted_by_ocr") is not True:
+                    raise InvalidDocumentError("Delaware scan has no verified OCR extraction")
+                text = extraction.get("content")
         if not isinstance(text, str) or not original_matches(
             text, item["docket_numbers"], item["case_dates"]
         ):

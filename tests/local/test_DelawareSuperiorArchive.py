@@ -1,9 +1,9 @@
 from datetime import date
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.robotparser import RobotFileParser
 
-from httpx import HTTPStatusError, MockTransport, Response
+from httpx import HTTPStatusError, MockTransport, Request, Response
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.delsuperct import (
@@ -155,6 +155,48 @@ class OriginalIdentityTest(TestCase):
             ORIGIN + "/Opinions/Download.aspx?id=404420",
             "http://courts.delaware.gov/Opinions/Download.aspx?id=404420",
         ))
+
+
+class ScannedOriginalTest(IsolatedAsyncioTestCase):
+    async def qualification(self, initial, fallback=None):
+        site = Site()
+        self.addAsyncCleanup(site.request["session"].aclose)
+        doctor = AsyncMock()
+        request = Request("POST", "http://cl-doctor:5050/extract/doc/text/")
+        doctor.post.side_effect = [
+            Response(200, json=packet, request=request) for packet in (initial, fallback)
+        ]
+        client = MagicMock()
+        client.return_value.__aenter__.return_value = doctor
+        item = {"docket_numbers": DOCKET, "case_dates": FILED}
+        binding = patch("juriscraper.opinions.united_states.state.delsuperct.AsyncClient", client)
+        with binding:
+            await site.qualify_publisher_original(item, b"%PDF-1.7\n")
+        return doctor
+
+    async def test_scan_retries_blank_text_with_native_ocr(self):
+        doctor = await self.qualification(
+            {"content": " \f\f"}, {"content": ORIGINAL, "extracted_by_ocr": True}
+        )
+        self.assertEqual(doctor.post.await_count, 2)
+        first, second = (call.kwargs for call in doctor.post.await_args_list)
+        self.assertEqual(first["files"], second["files"])
+        self.assertEqual(second["params"], {"ocr_available": True})
+
+    async def test_substantive_text_uses_the_usual_identity_gate(self):
+        doctor = await self.qualification({"content": ORIGINAL})
+        self.assertEqual(doctor.post.await_count, 1)
+        with self.assertRaises(InvalidDocumentError):
+            await self.qualification({"content": "Different original"})
+
+    async def test_ocr_must_validate_identity_and_confirm_ocr(self):
+        for fallback in (
+            {"content": ORIGINAL, "extracted_by_ocr": False},
+            {"content": ORIGINAL.replace("December 4", "December 3"), "extracted_by_ocr": True},
+            {"content": "SEALED VERSION\n" + ORIGINAL, "extracted_by_ocr": True},
+        ):
+            with self.subTest(fallback=fallback), self.assertRaises(InvalidDocumentError):
+                await self.qualification({"content": "\f"}, fallback)
 
 
 class PublisherAccessTest(IsolatedAsyncioTestCase):
