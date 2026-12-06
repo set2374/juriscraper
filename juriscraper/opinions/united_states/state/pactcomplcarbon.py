@@ -24,7 +24,7 @@ LISTED_DATE = re.compile(r"[-\s](\d{1,2}[/-]\d{1,2}[/-]20\d{2})\s*[.]?\s*$")
 MONTH = r"January|February|March|April|May|June|July|August|September|October|November|December"
 ISSUED = re.compile(rf"({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s+(20\d{{2}})", re.I)
 FILED = re.compile(rf"\bFILED\s*[:\-]?\s*({ISSUED.pattern})", re.I)
-DOCKET_MARK = re.compile(r"\bNos?\s*[.:]?\s*(?=(?:[A-Z]{2,4}\s*[-–]?\s*)?\d)", re.I)
+DOCKET_MARK = re.compile(r"\bNo(?P<plural>s)?\s*[.:]?\s*(?=(?:[A-Z]{2,4}\s*[-–]?\s*)?\d)", re.I)
 DOCKET = re.compile(
     r"(?:[A-Z]{2,4}[- ]?\d{1,7}[- ]20\d{2}"
     r"|\d{1,7}\s*[-]?\s*[A-Z]{2,4}\s*-?\s*\d{1,7}"
@@ -37,6 +37,7 @@ BOUNDARY = re.compile(
     r"(?:\s+AND\s+ORDER)?\s*$",
     re.I | re.M,
 )
+CAPTION_TAG = re.compile(r"\s+\([A-Za-z][A-Za-z0-9 ./&'-]{0,60}[)}]\s*\Z")
 POLICY = re.compile(r"\b(?:sealed|impounded|confidential)\s+(?:original|document|record|under|report|information)\b", re.I)
 
 
@@ -75,17 +76,55 @@ def document_identifiers(text, listed, judge):
     if signed > listed or listed - signed > timedelta(days=3):
         raise InvalidDocumentError("Carbon register and signed date disagree")
 
-    numbers = []
-    for line in cover[:boundary.start()].splitlines():
-        for marker in DOCKET_MARK.finditer(line):
-            label = line[marker.end():]
-            match = DOCKET.match(label)
-            if not match or re.match(r"[ \t]*(?:[?,]|and\s+\d)", label[match.end():], re.I):
+    docket = caption_dockets(cover[:boundary.start()])
+    return docket, listed if filed else signed
+
+
+def docket_field(value):
+    value = value.strip()
+    match = DOCKET.match(value)
+    if match is None:
+        return None
+    suffix = value[match.end():]
+    if not suffix or CAPTION_TAG.fullmatch(suffix) and not DOCKET.search(suffix):
+        return match[0]
+    return None
+
+
+def caption_dockets(caption):
+    """Read each numbered group and its adjacent docket-only caption fields."""
+    groups = []
+    group = None
+    for line in caption.splitlines():
+        if marker := DOCKET_MARK.search(line):
+            number = docket_field(line[marker.end():])
+            if number is None:
                 raise InvalidDocumentError("Carbon caption has an incomplete docket")
-            numbers.append(re.sub(r"\s*-\s*", "-", match[0]).upper().replace(" ", "-"))
+            group = [marker["plural"], [number]]
+            groups.append(group)
+            continue
+        if group is None or not line.strip():
+            continue
+
+        # A continuation can be aligned with a party name and colon, or occupy
+        # the far-right column by itself. Only a whole field is docket evidence.
+        field = re.split(r"[ \t]{3,}", line.rsplit(":", 1)[-1].strip())[-1]
+        if continuation := docket_field(field):
+            group[1].append(continuation)
+        elif re.match(r"(?i)^(?:[A-Z]{2,4}[ \-]*[\d?]|[\d?]{2}[ \-])", field):
+            raise InvalidDocumentError("Carbon docket continuation is unreadable")
+        else:
+            group = None
+
+    numbers = []
+    for plural, members in groups:
+        tokens = [re.sub(r"\s*-\s*|\s+", "-", value.upper()) for value in members]
+        if plural and len(set(tokens)) < 2:
+            raise InvalidDocumentError("Carbon plural docket label is incomplete")
+        numbers.extend(tokens)
     if not numbers or len(set(numbers)) > 12:
         raise InvalidDocumentError("Carbon caption has no bounded docket identity")
-    return ", ".join(dict.fromkeys(numbers)), listed if filed else signed
+    return ", ".join(dict.fromkeys(numbers))
 
 
 class Site(OpinionSiteLinear):

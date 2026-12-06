@@ -27,6 +27,29 @@ class CarbonDocumentIdentityTests(TestCase):
             original.replace(HEADER, HEADER + "Filed December 4, 2026\n"), LISTED, JUDGE
         )[1], LISTED)
 
+    def test_plural_docket_field_keeps_each_caption_continuation(self):
+        original = (
+            HEADER + "Commonwealth v.           : Nos. CR-774-2011\n"
+            "                          :      CR-833-2011\n"
+            "Defendant                 :      CR-724-2013\n"
+            "MEMORANDUM OPINION\nNanovic, P. J. - December 4, 2026\n"
+            "An earlier disposition was entered in No. CR-999-2017.\n"
+        )
+        self.assertEqual(carbon.document_identifiers(original, LISTED, JUDGE),
+                         ("CR-774-2011, CR-833-2011, CR-724-2013", LISTED))
+
+    def test_unreadable_continuation_holds_the_entire_document(self):
+        for tail in ("", ": CR-?33-2011\n", ": 25-0 ?12\n", ": CR-833-2011\n: CR-?24-2013\n"):
+            with self.subTest(tail=tail), self.assertRaises(InvalidDocumentError):
+                original = HEADER + "Nos. CR-774-2011\n" + tail + "OPINION\nNanovic, J. - December 4, 2026\n"
+                carbon.document_identifiers(original, LISTED, JUDGE)
+
+    def test_caption_party_labels_do_not_hide_a_second_number(self):
+        self.assertEqual(carbon.caption_dockets("No. 16-0472 (M4)\nNo. 16-0473 (Ledgestone}"),
+                         "16-0472, 16-0473")
+        with self.assertRaises(InvalidDocumentError):
+            carbon.caption_dockets("No. 16-0472 (see 16-0473)")
+
     def test_rejects_wrong_or_truncated_identifiers(self):
         base = HEADER + "No. {}\nOPINION\nNanovic, P. J. - {}\n"
         for docket, signed, judge in (
