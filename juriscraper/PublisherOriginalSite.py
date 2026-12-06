@@ -119,10 +119,15 @@ class PublisherOriginalSite(OpinionSiteLinear):
                         raise InvalidDocumentError(f"{self.archive_name} original exceeds the document size bound")
         finally:
             self.next_request = monotonic() + self.request_delay
-        original = bytes(body)
+        original = self.unwrap_publisher_original(download_url, bytes(body))
         if not original.startswith(b"%PDF-"):
             raise InvalidDocumentError(f"{self.archive_name} original is not a PDF")
         return original
+
+    @staticmethod
+    def unwrap_publisher_original(download_url, content):
+        """Return the publisher PDF bytes when the response has a separate envelope."""
+        return content
 
     @staticmethod
     def publisher_docket_family(docket):

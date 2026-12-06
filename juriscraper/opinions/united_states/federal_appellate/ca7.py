@@ -12,6 +12,24 @@ from juriscraper.OpinionSite import ExtractedMetaData
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
+def opinion_entry(item):
+    summary = item["summary"]
+    parts = summary.split()
+    docket = parts[parts.index("case#") + 1]
+    author = summary.split("{")[1].split("}")[0]
+    per_curiam = "curiam" in author.lower()
+    author = "" if per_curiam else author
+    return {
+        "url": item["link"],
+        "docket": docket,
+        "date": item["published"],
+        "name": summary.split(docket)[1].split("(")[0],
+        "judge": author,
+        "author": author,
+        "per_curiam": per_curiam,
+    }
+
+
 class Site(OpinionSiteLinear):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -28,28 +46,7 @@ class Site(OpinionSiteLinear):
             if item.get("published_parsed", None) is None:
                 logger.warning("Skipping item with no published date")
                 continue
-            parts = item["summary"].split()
-            docket = parts[parts.index("case#") + 1]
-            name = item["summary"].split(docket)[1].split("(")[0]
-            author = item["summary"].split("{")[1].split("}")[0]
-            date = item["published"]
-            per_curiam = False
-            if "curiam" in author.lower():
-                per_curiam = True
-                author = ""
-
-            self.cases.append(
-                {
-                    "url": item["link"],
-                    "docket": docket,
-                    "date": date,
-                    "name": name,
-                    "status": "Published",
-                    "judge": author,
-                    "author": author,
-                    "per_curiam": per_curiam,
-                }
-            )
+            self.cases.append({**opinion_entry(item), "status": "Published"})
 
     @override
     def extract_from_text(self, scraped_text: str) -> ExtractedMetaData:
