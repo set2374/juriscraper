@@ -66,6 +66,16 @@ class SeventhCircuitDispositionTests(unittest.TestCase):
         self.assertTrue(ca7_u.Site().recheck_all_published_documents)
         self.assertFalse(ca7_u.Site().checkpoint_published_originals)
 
+    def test_correction_orders_in_the_rss_feed_do_not_enter_dispositions(self):
+        for kind in ("rdCo", "orCo"):
+            with self.subTest(kind=kind):
+                correction = link(kind=kind, sequence=2)
+                rows = self.parsed_cases(
+                    ca7_u, (correction, "26-1001", PUBLISHED), (link(), "26-1001", PUBLISHED),
+                )
+                self.assertEqual([row["url"] for row in rows], [link()])
+                self.assertFalse(ca7_u.Site().archive_contains_url(correction))
+
     def test_published_parser_keeps_existing_status_and_date(self):
         rows = self.parsed_cases(ca7, (link(kind="fnOp"), "26-1001", PUBLISHED))
         self.assertEqual((rows[0]["date"], rows[0]["status"]), (PUBLISHED, "Published"))
@@ -141,6 +151,7 @@ class SeventhCircuitDispositionTests(unittest.TestCase):
             ("26-1001", "12/03/2026", link(), "Nonprecedential Disposition"),
             ("26-1001", "12/03/2026", link(kind="fnOp", sequence=2), "Final Opinion"),
             ("26-1001", "12/03/2026", link(kind="rdCo", sequence=3), "Rehearing Denial Order Correcting Opinion"),
+            ("26-1001", "12/03/2026", link(kind="orCo", sequence=4), "Order Correcting Opinion"),
         )
         site._parse_archive_rows(date(2026, 12, 3), date(2026, 12, 3))
         self.assertEqual([(r["url"], r["status"]) for r in site.cases], [(link(), "Unpublished")])

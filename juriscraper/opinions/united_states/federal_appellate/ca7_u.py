@@ -16,7 +16,7 @@ ENDPOINT = "/cgi-bin/OpinionsWeb/processWebInputExternal.pl"
 DOCUMENT = re.compile(
     r"Y(?P<year>[0-9]{4})/D(?P<month>[0-9]{2})-(?P<day>[0-9]{2})"
     r"/C:(?P<docket>[0-9]{2}-[0-9]{4}):J:[^:\s]+:(?:aut|con|dis)"
-    r":T:(?P<kind>fnOp|npDp|rdCo):N:[0-9]+:S:[0-9]+"
+    r":T:(?P<kind>fnOp|npDp|rdCo|orCo):N:[0-9]+:S:[0-9]+"
 )
 ENVELOPE = re.compile(
     rb"Cas:(?P<docket>[0-9]{2}-[0-9]{4}):Typ:[a-z]+"
