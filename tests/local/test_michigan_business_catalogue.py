@@ -60,6 +60,16 @@ class MichiganCatalogueRowTests(TestCase):
         self.assertEqual(document_url(listing["url"]), ORIGIN + listing["url"])
         self.assertIsNone(catalogue_row(listing)["circuit"])
 
+    def test_known_alternate_directories_require_business_opinion_filename(self):
+        catalog = "/49021c/siteassets/case-documents/uploads/opinions/final/coa/"
+        row = item(1)
+        row["url"] = catalog + "c03-2024-001453-cb(january29,2026).pdf"
+        parsed = catalogue_row(row)
+        self.assertEqual(parsed["circuit"], 3)
+        self.assertTrue(Site().archive_contains_url(parsed["url"]))
+        self.assertIsNone(document_url(catalog + "appellate-document.pdf"))
+        self.assertFalse(Site().archive_contains_url(ORIGIN + catalog + "appellate-document.pdf"))
+
     def test_uses_michigan_calendar_day_and_requires_timezone(self):
         record = catalogue_row(item(1, filed="2026-12-03T04:45:00+00:00"))
         self.assertEqual(record["catalogue_date"], date(2026, 12, 2))

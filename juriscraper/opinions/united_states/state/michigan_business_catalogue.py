@@ -10,16 +10,17 @@ from time import monotonic
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
+from juriscraper.opinions.united_states.state.michigan_business_identity import filename_identity
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 ORIGIN = "https://www.courts.michigan.gov"
 ENDPOINT = f"{ORIGIN}/api/BusinessCourtSearch/SearchBusinessCourtDocuments"
 DETROIT = ZoneInfo("America/Detroit")
 PDF_PATH = re.compile(
-    r"/(?:[0-9a-f]{6}/)?siteassets/business-court-opinions/[^/\\]+\.pdf",
+    r"/(?:[0-9a-f]{6}/)?siteassets/(?P<directory>business-court-opinions"
+    r"|forms/scao-approved/recent-revisions|case-documents/uploads/opinions/final/coa)/[^/\\]+\.pdf",
     re.I,
 )
-CIRCUIT_PREFIX = re.compile(r"c-?([0-9]{2})-", re.I)
 MAX_PAGES = 3000
 
 
@@ -28,12 +29,17 @@ def document_url(path):
         return None
     parts = urlsplit(path)
     decoded = unquote(parts.path, errors="strict")
+    match = PDF_PATH.fullmatch(decoded)
     if (
         parts.scheme or parts.netloc or parts.query or parts.fragment
-        or not PDF_PATH.fullmatch(decoded)
+        or not match
         or any(ord(char) < 32 or ord(char) == 127 for char in decoded)
     ):
         return None
+    if match["directory"].lower() != "business-court-opinions":
+        circuit, docket = filename_identity(decoded)
+        if not circuit or docket is None:
+            return None
     return f"{ORIGIN}{quote(decoded, safe='/,')}"
 
 
@@ -51,11 +57,7 @@ def catalogue_row(raw):
         raise ValueError("Michigan catalogue has a non-object listing")
     filed = listed_date(raw.get("pleadingOrderDate"))
     url = document_url(raw.get("url"))
-    filename = unquote(url).rsplit("/", 1)[-1] if url else ""
-    match = CIRCUIT_PREFIX.match(filename)
-    circuit = int(match[1]) if match else None
-    if circuit is not None and not 1 <= circuit <= 57:
-        circuit = None
+    circuit, _ = filename_identity(url) if url else (None, None)
     return {
         "url": url,
         "circuit": circuit,
@@ -78,6 +80,9 @@ class Site(PublisherOriginalSite):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.request["headers"]["Accept"] = "application/json"
+
+    def archive_contains_url(self, url):
+        return isinstance(url, str) and url.startswith(ORIGIN + "/") and document_url(url[len(ORIGIN):]) == url
 
     async def read_page(self, number, *, sort="Newest"):
         self.url = f"{ENDPOINT}?{urlencode({'page': number, 'sortOrder': sort})}"

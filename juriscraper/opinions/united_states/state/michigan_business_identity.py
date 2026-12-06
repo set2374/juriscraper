@@ -115,7 +115,7 @@ def court_from_header(header):
     return circuit if circuit in CIRCUITS else None
 
 
-def has_publisher_date(front, tail, when):
+def has_publisher_date(front, tail_pages, when):
     month = when.strftime("%B")
     abbreviated = when.strftime("%b")
     word = rf"(?:{month}|{abbreviated}\.?)"
@@ -133,14 +133,23 @@ def has_publisher_date(front, tail, when):
     official_stamp = re.search(stamp, stamped) or re.search(split_stamp, stamped)
     recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
-    signature = r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)"
-    signed = rf"(?is)(?:{signature}.{{0,140}}{exact}|{exact}.{{0,140}}{signature})"
+    signature = re.compile(r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)", re.I)
+    standalone = re.compile(rf"^\s*(?:(?:dated|date|signed)\s*:?\s*)?{exact}[\s._;]*$", re.I)
+    signed_day = False
+    for page in tail_pages:
+        lines = [line for line in page[-4200:].splitlines() if line.strip()]
+        for index, line in enumerate(lines):
+            if signature.search(line) and re.search(exact, line, re.I):
+                signed_day = True
+            if standalone.fullmatch(line) or re.search(header_date, line):
+                neighbours = lines[max(0, index - 2):index + 3]
+                if any(signature.search(neighbour) for neighbour in neighbours):
+                    signed_day = True
     return bool(
         official_stamp
         or re.search(recital, front)
         or re.search(header_date, "\n".join(front.splitlines()[:24]))
-        or re.search(signed, tail)
-        or (re.search(signature, tail, re.I) and re.search(header_date, tail))
+        or signed_day
     )
 
 
@@ -182,7 +191,7 @@ def identify_original(row, text):
         expected.update(document)
 
     when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, "\n".join(pages[-2:])[-7600:], when):
+    if not isinstance(when, date) or not has_publisher_date(front, pages[-2:], when):
         raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
