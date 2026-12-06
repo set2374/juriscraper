@@ -124,7 +124,7 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
         self.assertEqual(annotated["case_dates"], LISTED)
         self.assertEqual(annotated["case_names"], "Case v. Party")
         self.assertEqual(annotated["docket_numbers"], "SA-42-2026")
-        original = HEADER + "No. SA 42-2026\nOPINION\nNanovic, J. - December 4, 2026\n"
+        original = HEADER + "No . SA-42 - 2026\nOPINION\nNanovic, J. - December 4, 2026\n"
         self.assertEqual(carbon.Site.identify_publisher_document(annotated, original),
                          ("SA-42-2026", LISTED))
         with self.assertRaisesRegex(InvalidDocumentError, "original docket disagree"):

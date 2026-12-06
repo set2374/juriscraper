@@ -30,7 +30,7 @@ ISSUED = re.compile(rf"({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s+(20\d{{2}}
 FILED = re.compile(rf"\bFILED\s*[:\-]?\s*({ISSUED.pattern})", re.I)
 DOCKET_MARK = re.compile(r"\bNo(?P<plural>s)?\s*[.:]?\s*(?=(?:[A-Z]{2,4}\s*[-–]?\s*)?\d)", re.I)
 DOCKET = re.compile(
-    r"(?:[A-Z]{2,4}[- ]?\d{1,7}[- ]20\d{2}"
+    r"(?:[A-Z]{2,4}[ \t]*-?[ \t]*\d{1,7}(?:[ \t]*-[ \t]*|[ \t]+)20\d{2}"
     r"|\d{1,7}\s*[-]?\s*[A-Z]{2,4}\s*-?\s*\d{1,7}"
     r"|\d{2}\s*-\s*\d{3,7})(?!\w)",
     re.I,
