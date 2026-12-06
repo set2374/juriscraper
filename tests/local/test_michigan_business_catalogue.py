@@ -2,11 +2,13 @@ from datetime import date
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock
 
+from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.michigan_business_catalogue import (
     ORIGIN,
     Site,
     catalogue_row,
     document_url,
+    partition_catalogue,
 )
 
 
@@ -82,6 +84,69 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
         async with Site() as source:
             source.read_page = AsyncMock(side_effect=pages)
             return await source.collect()
+
+    async def test_partitions_one_statewide_roster_and_retains_every_hold(self):
+        first = catalogue_row(item(1, docket=None))
+        second = catalogue_row(item(2))
+        wayne_url = second["url"].replace("/c06-", "/c03-")
+        second = dict(second, circuit=3, url=wayne_url)
+        shared = catalogue_row(item(3))
+        conflicted = dict(shared, docket="2026-220748-CB")
+        untagged = dict(catalogue_row(item(4)), circuit=None)
+        undated = catalogue_row(item(5, filed=None))
+        no_caption = dict(catalogue_row(item(6)), name=" ")
+        no_url = dict(catalogue_row(item(7)), url=None)
+        bad_docket = dict(catalogue_row(item(8)), docket=220747)
+        rows = [first, second, shared, conflicted, untagged, undated, no_caption, no_url, bad_docket]
+
+        circuits, holds = partition_catalogue(rows)
+        self.assertEqual(circuits, {6: [first], 3: [second]})
+        self.assertEqual(holds, [
+            ("shared_locator", shared), ("shared_locator", conflicted),
+            ("unresolved_circuit", untagged), ("missing_listing_date", undated),
+            ("missing_caption", no_caption), ("unverified_locator", no_url),
+            ("malformed_listing_docket", bad_docket),
+        ])
+
+        async with Site() as source:
+            source.read_page = AsyncMock()
+            for circuit, batch in circuits.items():
+                await source.bind_circuit(circuit, batch)
+                self.assertEqual(source.court_id.split(".")[-1], f"micirct{circuit}_business_catalogue")
+                self.assertEqual(len(source), 1)
+                record = source[0]
+                self.assertEqual(record["case_dates"], date(2026, 12, 2))
+                self.assertEqual(record["docket_numbers"], batch[0]["docket"] or "")
+                self.assertEqual(record["download_urls"], batch[0]["url"])
+                self.assertEqual(record["precedential_statuses"], "Unpublished")
+            source.read_page.assert_not_awaited()
+            with self.assertRaisesRegex(ValueError, "one verified circuit"):
+                await source.bind_circuit(6, [first, second])
+            with self.assertRaisesRegex(ValueError, "distinct original locators"):
+                await source.bind_circuit(6, [first, first])
+
+    async def test_native_binding_requires_an_exact_locator_date_and_pdf_court(self):
+        raw = item(1, docket=None)
+        raw["url"] = "/4aabbc/siteassets/business-court-opinions/c06-2026-000173-cb.pdf"
+        row = catalogue_row(raw)
+        text = (
+            "STATE OF MICHIGAN\nIN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND\n"
+            "Example v Example\nCase No. 26-000173-CB\nOPINION AND ORDER\n"
+            "At a session of said Court, held in Oakland County, Michigan, "
+            "on this 2nd day of December, 2026.\n"
+        )
+        async with Site() as source:
+            await source.bind_circuit(6, [row])
+            record = source[0]
+            self.assertEqual(source.identify_publisher_document(record, text), ("26-000173-CB", date(2026, 12, 2)))
+            for changed in (
+                dict(record, download_urls=record["download_urls"] + "?variant=1"),
+                dict(record, case_dates=date(2026, 12, 3)),
+            ):
+                with self.assertRaisesRegex(InvalidDocumentError, "bound catalogue row"):
+                    source.identify_publisher_document(changed, text)
+            with self.assertRaisesRegex(InvalidDocumentError, "court"):
+                source.identify_publisher_document(record, text.replace("OAKLAND", "WAYNE"))
 
     async def test_preserves_separate_same_day_originals_and_untagged_rows(self):
         first = page(1, [item(1), item(2)])

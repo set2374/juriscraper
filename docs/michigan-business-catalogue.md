@@ -43,3 +43,22 @@ The live pilot includes filed Macomb originals with a clerk stamp split across l
 Three statewide catalogue links point to PDFs in the same official host's approved forms or appeals asset directories. Keep the alternate directories limited to recognizable circuit and docket filenames and require the same original-specific proof to qualify them. The signature date must appear on the signature line or in the adjacent signature block on the same page.
 
 The exact PDF text replay also shows clerk captions between the filing stamp and time, a three-line Kent received stamp, and Wayne case labels with a printed zero or a split serial. Normalize the labelled serial without allowing body references or correcting a numerical disagreement.
+
+## Native court batches
+
+Native-Code-First Review:
+- Need: Route one statewide catalogue snapshot into court-specific native ingestion batches without repeatedly polling the same publisher.
+- Search: Checked AbstractSite.parse, OpinionSiteLinear, PublisherOriginalSite, native cl_scrape_opinions.scrape_court and its published_original_checkpoint, and the Carbon County document-identified archive.
+- Native option: Populate OpinionSiteLinear cases once per court and let the native parser set the standard fields. Reuse the native original checkpoint and court/document writer.
+- Gap: The native controller binds one court at a time and requires unique locators within each publisher checkpoint. The statewide source includes listings with insufficient metadata, which have to remain visible outside the writer's per-court batches.
+- Decision: Partition the validated catalogue once, retain explicitly held rows, and bind each known circuit's rows to the existing native source interface. Use exact original-PDF identity for docket and date.
+- Duplication check: This adapter does not create its own database writer, archive storage, process scheduler, or resume ledger.
+
+Root-Cause Review:
+- Symptom: The unfiltered statewide gather has no court-specific input for the native original checkpoint.
+- Root cause: These records come from one publisher query even though native ingestion requires the docket court before running the document qualification path.
+- Evidence: The 4,620-row source has multiple numbered circuits, absent circuit or caption hints, and at least one undated entry. Native checkpoint identity is keyed by one original URL.
+- Scope: A verified Michigan catalogue snapshot, including unroutable and conflicting listings. Circuit hints are routing evidence only.
+- Fix strategy: Retain every source row as a unique candidate or an explicit hold, then pass each homogeneous circuit through OpinionSiteLinear and verify its PDF against the bound circuit and the original listing.
+- Regression test: Partition tests require every row be accounted for, exclude conflicting shared URLs, exercise native parsing, and verify that a cross-circuit original cannot enter the writer. Replay the frozen public roster on EX131.
+- Blast radius: External source adapter and tests. The existing engine owns publication and checkpoint policy. The sweep must explicitly consume the circuit batches before this source can run nightly.

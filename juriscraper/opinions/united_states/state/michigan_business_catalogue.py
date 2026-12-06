@@ -1,16 +1,21 @@
 """The unfiltered Michigan judiciary Business Court opinion catalogue."""
 
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
+from datetime import date, datetime
 import json
 import re
-from datetime import datetime
 from math import ceil
 from time import monotonic
 from urllib.parse import quote, unquote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from juriscraper.opinions.united_states.state.michigan_business_identity import filename_identity
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.opinions.united_states.state.michigan_business_identity import (
+    CIRCUITS,
+    filename_identity,
+    identify_original,
+)
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 ORIGIN = "https://www.courts.michigan.gov"
@@ -69,6 +74,32 @@ def catalogue_row(raw):
     }
 
 
+def partition_catalogue(rows):
+    """Account for each listed row before passing URL-unique batches to the writer."""
+    url_counts = Counter(row["url"] for row in rows if row["url"])
+    circuits = defaultdict(list)
+    holds = []
+    for row in rows:
+        circuit, url = row["circuit"], row["url"]
+        if not url:
+            reason = "unverified_locator"
+        elif url_counts[url] != 1:
+            reason = "shared_locator"
+        elif circuit not in CIRCUITS:
+            reason = "unresolved_circuit"
+        elif not isinstance(row["catalogue_date"], date):
+            reason = "missing_listing_date"
+        elif not isinstance(row["name"], str) or not row["name"].strip():
+            reason = "missing_caption"
+        elif row["docket"] is not None and not isinstance(row["docket"], str):
+            reason = "malformed_listing_docket"
+        else:
+            circuits[circuit].append(row)
+            continue
+        holds.append((reason, row))
+    return dict(circuits), holds
+
+
 class Site(PublisherOriginalSite):
     """Read a statewide source snapshot without filtering out untagged rows."""
 
@@ -80,6 +111,39 @@ class Site(PublisherOriginalSite):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.request["headers"]["Accept"] = "application/json"
+        self._listings = {}
+
+    async def bind_circuit(self, circuit, rows):
+        """Expose a batch from partition_catalogue via the native Site interface."""
+        if (
+            not rows or circuit not in CIRCUITS
+            or any(row["circuit"] != circuit for row in rows)
+        ):
+            raise ValueError("Michigan native batch needs one verified circuit hint")
+        listings = {row["url"]: row for row in rows}
+        if len(listings) != len(rows):
+            raise ValueError("Michigan native batch requires distinct original locators")
+        if not all(self.archive_contains_url(url) for url in listings):
+            raise ValueError("Michigan native batch contains an unverified locator")
+        self._listings = listings
+        self.court_id = f"{__package__}.micirct{circuit}_business_catalogue"
+        self.url = ENDPOINT
+        self.cases = [
+            {"url": row["url"], "date": row["catalogue_date"],
+             "name": row["name"], "docket": row["docket"] or ""}
+            for row in rows
+        ]
+        self.downloader_executed = True
+        return await super().parse()
+
+    def identify_publisher_document(self, item, text):
+        row = self._listings.get(item["download_urls"])
+        if row is None or row["catalogue_date"] != item["case_dates"]:
+            raise InvalidDocumentError("Michigan original does not match the bound catalogue row")
+        identity = identify_original(row, text)
+        if not self.court_id.endswith(f".{identity.court_id}_business_catalogue"):
+            raise InvalidDocumentError("Michigan original does not match the bound circuit")
+        return identity.docket, identity.filed
 
     def archive_contains_url(self, url):
         return isinstance(url, str) and url.startswith(ORIGIN + "/") and document_url(url[len(ORIGIN):]) == url
