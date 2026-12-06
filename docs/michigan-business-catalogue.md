@@ -16,3 +16,5 @@ Root-Cause Review:
 - Blast radius: External source fork adapter only. New scheduling and circuit assignment require separate activation evidence. Provider and native-vector state are outside the discovery path.
 
 The live JSON returns `hasMoreResults: false` even on page 1 of 578. The public results component uses `totalPages` and `currentPage` for pagination. Validate those fields with the page size, row count, and statewide total.
+
+The live scan repeated identical rows across pages 20 and 21 and pages 35 and 36. Each repeat sits at a page boundary within one decision date. The source's `Oldest` sort exposes other members of the same judicial date group. For each affected date, reconcile the repeated rows against the reverse ordering and require the group to have the reported number of distinct catalogue rows. Preserve records with a shared URL and different docket information. Reject a snapshot if a duplicated date group cannot be conserved.

@@ -20,7 +20,7 @@ def item(number, docket="2026-220747-CB", filed="2026-12-02T05:00:00+00:00"):
     }
 
 
-def page(number, items, *, total=3, per_page=2):
+def page(number, items, *, total=3, per_page=2, sort="Newest"):
     pages = (total + per_page - 1) // per_page
     return {
         "currentPage": number,
@@ -30,7 +30,7 @@ def page(number, items, *, total=3, per_page=2):
         "hasMoreResults": False,
         "resultCount": len(items),
         "searchItems": items,
-        "selectedSortOption": "Newest",
+        "selectedSortOption": sort,
     }
 
 
@@ -113,6 +113,39 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
         last = page(2, [item(3)])
         with self.assertRaisesRegex(ValueError, "out-of-order"):
             await self.collect(first, last, first, last)
+
+    async def test_recovers_distinct_rows_from_reverse_sorted_date_ties(self):
+        newest = item(1, filed="2026-12-03T05:00:00+00:00")
+        oldest = item(6, filed="2026-12-01T05:00:00+00:00")
+        first = page(1, [newest, item(2)], total=6)
+        middle = page(2, [item(2), item(3)], total=6)
+        last = page(3, [item(4), oldest], total=6)
+        reverse = (
+            page(1, [oldest, item(5)], total=6, sort="Oldest"),
+            page(2, [item(4), item(3)], total=6, sort="Oldest"),
+            page(3, [item(2), newest], total=6, sort="Oldest"),
+        )
+        recovered = await self.collect(first, middle, last, *reverse, first, last)
+        self.assertEqual(len({row["url"] for row in recovered}), 6)
+
+    async def test_unresolved_duplicate_date_tie_fails_closed(self):
+        first = page(1, [item(1), item(2)])
+        last = page(2, [item(2)])
+        reverse = (
+            page(1, [item(2), item(2)], sort="Oldest"),
+            page(2, [item(1)], sort="Oldest"),
+        )
+        with self.assertRaisesRegex(ValueError, "unresolved page ties"):
+            await self.collect(first, last, *reverse)
+
+    async def test_repeated_url_with_a_distinct_source_record_stays_distinct(self):
+        same_url_other_docket = dict(item(1), caseNumber="2026-220748-CB")
+        first = page(1, [item(1), same_url_other_docket])
+        last = page(2, [item(2)])
+        result = await self.collect(first, last, first, last)
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0]["url"], result[1]["url"])
+        self.assertNotEqual(result[0]["docket"], result[1]["docket"])
 
     async def test_single_page_needs_one_boundary_recheck(self):
         only = page(1, [item(1)], total=1)
