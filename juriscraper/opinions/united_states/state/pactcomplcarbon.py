@@ -150,6 +150,9 @@ class Site(OpinionSiteLinear):
             self.require_publisher_response(self.request["response"])
         super()._post_process_response()
 
+    def _get_case_dates(self):
+        return [case["date"] for case in self.cases]
+
     async def _process_html(self):
         archive = {}
         for option in self.html.xpath("//select/option[@value]"):

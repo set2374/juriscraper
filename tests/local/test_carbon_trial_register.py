@@ -55,6 +55,21 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
         self.assertEqual(site.cases[0]["date"], LISTED)
         self.assertEqual(site.cases[0]["docket"], "")
 
+    async def test_native_parse_preserves_typed_register_dates(self):
+        def register(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404, text="Not found")
+            return httpx.Response(200, text='<select><option value="Opinions/jnanovic/one.pdf" title="Case v. Party-12-4-2026">Case v. Party</option></select>')
+
+        site = carbon.Site(transport=httpx.MockTransport(register))
+        site.request_delay = 0
+        self.addAsyncCleanup(site.close_session)
+        await site.parse()
+        [entry] = list(site)
+        self.assertEqual(entry["case_dates"], LISTED)
+        self.assertEqual(entry["docket_numbers"], "")
+        self.assertEqual(entry["precedential_statuses"], "Unpublished")
+
     async def test_http_refusal_never_triggers_a_document_or_redirect_request(self):
         requests = []
 
