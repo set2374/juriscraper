@@ -45,6 +45,19 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CV-24-00724", FILED))
 
+    def test_labeled_civil_docket_can_follow_a_colon(self):
+        original = HEADER + "Parties    : DOCKET NO.: 2023-01345\nOPINION\n" + ORDER
+        self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
+                         ("2023-01345", FILED))
+
+    def test_terminal_accordingly_disposition_requires_the_publisher_date(self):
+        dated_order = ORDER.replace("AND NOW, this", "Accordingly, this")
+        original = HEADER + "NO. CR-377-2025\nOPINION\n\f" + dated_order
+        self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
+                         ("CR-377-2025", FILED))
+        with self.assertRaisesRegex(InvalidDocumentError, "written order date"):
+            lycoming.document_identifiers(original, FILED + timedelta(days=1), JUDGE)
+
     def test_disposition_dockets_must_be_supported_by_the_caption(self):
         original = (
             HEADER + "No. CR-377-2025\n       : CR-378-2025\nOPINION\n"
@@ -55,7 +68,8 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CR-377-2025, CR-378-2025", FILED))
         for phrase in ("with respect to docket nos. CR-377-2025, and CR-562-2025",
-                       "under docket\nno. CR-562-2025"):
+                       "under docket\nno. CR-562-2025",
+                       "under docket no.: CR-562-2025"):
             changed = original.replace("with respect to\ndocket nos. CR-377-2025, and CR-378-2025", phrase)
             with self.subTest(phrase=phrase), self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
                 lycoming.document_identifiers(changed, FILED, JUDGE)

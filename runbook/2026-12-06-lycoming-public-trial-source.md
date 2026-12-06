@@ -24,3 +24,22 @@ The June 26 Bond register original has three caption dockets, but the signed dis
 The document parser reuses its existing docket grammar and normalization to compare dockets explicitly covered by the dated disposition against the caption. It stops when the signed order names an unsupported docket. Docket mentions in the opinion body remain outside this check and the new check does not add docket identities by inference. An unresolved paper stays eligible for review through the existing publisher checkpoint.
 
 The EX131 unit test covers an extra order docket, wrapped docket references, several known caption dockets referenced together, and an unrelated motion discussed earlier. The deployed native extraction service separately checks the Bond original and the existing clear originals. Only the Lycoming parser and its verification test change. Rollback restores the preceding combined source package.
+
+## Docket-label punctuation and a dated disposition
+
+Native-Code-First Review:
+- Need: Recognize two ordinary publication layouts so future Lycoming filings reach the native intake path.
+- Search: Reviewed the Lycoming caption and order expressions, the shared publisher-original transport, and the native archived-document witnesses.
+- Native option: Reuse the existing docket grammar, signed disposition binding and registry date agreement.
+- Gap: The current expressions hold the colon after a numbered caption label and a terminal disposition introduced by "Accordingly, this".
+- Decision: Extend only the Lycoming expressions. Reuse the colon rule when examining explicit disposition dockets.
+- Duplication check: No new source, writer, renderer, monitor or checkpoint.
+
+Root-Cause Review:
+- Symptom: Two authentic Lycoming court documents require manual review despite complete captions and explicit order dates.
+- Root cause: The caption expression requires the docket immediately after the numbered label or a period. The disposition date expression encodes only the "And now" opening and its line anchor misses headings directly after a PDF page break.
+- Evidence: In the archived source test, the numbered civil caption with a colon fails docket binding, and the dated "Accordingly" ruling fails date binding. A conventional order parses and a fourth unsupported disposition docket is held.
+- Scope: Lycoming caption labels and dated dispositive openings. The same bounded docket grammar, filing-date agreement, judge corroboration and policy selectors still apply.
+- Fix strategy: Normalize PDF page breaks to line breaks. Accept a colon after a numbered docket label and the specific "Accordingly, this" date opening. Apply the existing unsupported-docket check to colons in numbered disposition references.
+- Regression test: Synthetic format variants and exact archived court originals exercise both accepted forms, the normal control and the conflicting docket hold.
+- Blast radius: Only the Lycoming parser changes. The combined native source receipt and retained prior overlay support immediate rollback.

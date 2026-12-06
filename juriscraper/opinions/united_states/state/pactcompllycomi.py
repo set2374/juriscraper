@@ -12,7 +12,7 @@ NUMBER = (r"(?:(?:CR|SA)[ \t-]*\d{1,6}[ \t-]+20\d{2}"
           r"|CV[ \t-]*(?:20\d{2}|\d{2})[ \t-]+\d{1,6}(?:,\d{3})?"
           r"|20\d{2}[ \t]*-[ \t]*\d{3,6})")
 DOCKET_FIELD = re.compile(
-    rf"\bNos?[ \t]*\.*[ \t]*({NUMBER})(?![\w,-])"
+    rf"\bNos?[ \t]*\.*[ \t]*:?[ \t]*({NUMBER})(?![\w,-])"
     rf"|^[ \t]*(?:(?:v(?:s)?\.[ \t]*|[^\n:]+[ \t]{{3,}}):)?[ \t:|]*({NUMBER})[ \t:|]*$",
     re.I | re.M,
 )
@@ -22,13 +22,15 @@ ORDER_HEADING = re.compile(
     re.I | re.M,
 )
 ORDER_DATE = re.compile(
-    r"^[ \t]*AND NOW,?[ \t]+(?:this[ \t]+)?(\d{1,2})(?:st|nd|rd|th)?"
+    r"^[ \t]*(?:AND NOW,?[ \t]+(?:this[ \t]+)?|ACCORDINGLY,[ \t]+this[ \t]+)"
+    r"(\d{1,2})(?:st|nd|rd|th)?"
     r"[ \t]+day[ \t]+of[ \t]+([A-Z]+),?[ \t]+(20\d{2})\b",
     re.I | re.M,
 )
 SIGNATURE = re.compile(r"^[ \t]*BY THE COURT\b[,:]?", re.I | re.M)
 DISPOSITION_DOCKETS = re.compile(
-    rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?\s+"
+    rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?"
+    rf"(?:[ \t]*:\s*|\s+)"
     rf"({NUMBER}(?:[ \t]*,[ \t\n]*(?:and\s+)?{NUMBER}|\s+and\s+{NUMBER})*)(?![\w-])",
     re.I,
 )
@@ -47,7 +49,7 @@ def canonical_docket(value):
 
 
 def document_identifiers(text, listed, judge):
-    text = normalize_dashes(text)
+    text = normalize_dashes(text).replace("\f", "\n")
     cover = text[:2400]
     if COURT_HEADER not in re.sub(r"[^A-Z]", "", cover[:1200].upper()):
         raise InvalidDocumentError("Lycoming original has an indeterminate court heading")
