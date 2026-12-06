@@ -18,3 +18,22 @@ Root-Cause Review:
 The live JSON returns `hasMoreResults: false` even on page 1 of 578. The public results component uses `totalPages` and `currentPage` for pagination. Validate those fields with the page size, row count, and statewide total.
 
 The live scan repeated identical rows across pages 20 and 21 and pages 35 and 36. Each repeat sits at a page boundary within one decision date. The source's `Oldest` sort exposes other members of the same judicial date group. For each affected date, reconcile the repeated rows against the reverse ordering and require the group to have the reported number of distinct catalogue rows. Preserve records with a shared URL and different docket information. Reject a snapshot if a duplicated date group cannot be conserved.
+
+## Publisher identity
+
+Native-Code-First Review:
+- Need: Bind each business decision to its correct circuit, docket, and operative date before entering the native docket and opinion writer.
+- Search: Inspected the deployed source engine's cl/scrapers/management/commands/cl_scrape_opinions.py and the existing source patterns in juriscraper/opinions/united_states/state/pactcomplcarbon.py and juriscraper/opinions/united_states/state/delsuperct.py. Verified the native HTTPX dependency in pyproject.toml and installed document extraction in the EX131 source-engine container.
+- Native option: Reuse the native PublisherOriginalSite transport, document extraction, and publisher identity verification before running the existing native opinion writer.
+- Gap: Most Michigan archive links omit the catalogue docket. Publisher filename layouts vary and some reused paths are filed under another area of the same website.
+- Decision: Extend the catalogue adapter’s identity evidence with the recognized publisher filename variants and a source-specific title-page and signature check.
+- Duplication check: For Michigan only, interpret the court’s actual published roster and PDF headings. Reuse the native engine for exact document extraction, durable checkpoints, and corpus writes.
+
+Root-Cause Review:
+- Symptom: 3,563 of the 4,620 distinct catalogue rows have no docket field, and the current intake cannot bind those originals automatically.
+- Root cause: The source search interface lists public orders with sparse metadata and court-specific filenames. A date, circuit, or docket string seen in a body paragraph can also refer to another proceeding.
+- Evidence: The frozen statewide catalogue and sampled court originals include leading zeros, omitted century, several circuit-prefix spellings, and conflicting date or related-case notations. The Michigan Supreme Court business-judge assignment order dated March 6, 2025 independently binds numbered circuits to counties.
+- Scope: The affected class includes public Michigan Business Court decisions with matching court heading, docket evidence, and an attributable date. The scope excludes inconsistent captions, foreign docket references, draft orders, and ambiguous printed dates.
+- Fix strategy: Enforce the source identity contract with a bounded first-page court and case heading and an exact date from a docket stamp, issuance recital, or signed end matter. The filename supplies corroboration when the record omits a docket.
+- Regression test: The regression test fixture suite in tests/local/test_michigan_business_identity.py covers filename spellings, surviving case numbers, multiple cases, conflicting courts, mismatched dates, and body-only evidence. Replay live frozen originals on EX131.
+- Blast radius: Qualification reads the publisher original and records explicit holds for incomplete evidence. Production application and recurring activation depend on the existing native access and identity checks. Provider state and historical vectors stay outside this path.

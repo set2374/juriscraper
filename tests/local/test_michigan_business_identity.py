@@ -1,0 +1,100 @@
+import unittest
+from datetime import date
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.opinions.united_states.state.michigan_business_identity import (
+    Identity,
+    filename_identity,
+    identify_original,
+)
+
+FILED = date(2026, 11, 20)
+TITLE = """STATE OF MICHIGAN
+IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND
+BUSINESS COURT
+EXAMPLE COMPANY v SAMPLE CORPORATION
+Case No. 26-000173-CB
+OPINION AND ORDER
+"""
+RECITAL = """At a session of said Court, held in the County of Oakland,
+State of Michigan, on this 20th day of November, 2026.
+PRESENT: HON. SAMPLE JUDGE
+"""
+SIGNATURE = """IT IS SO ORDERED.
+Dated: 11/20/26                    /s/ Sample Judge
+CIRCUIT COURT JUDGE
+"""
+
+def listing(path="c06-2026-000173-cb(november20,2026).pdf", *, docket=None, circuit=6, filed=FILED):
+    return {
+        "publisher_path": f"/4aabbc/siteassets/business-court-opinions/{path}",
+        "circuit": circuit,
+        "docket": docket,
+        "catalogue_date": filed,
+    }
+
+
+class MichiganBusinessIdentityTests(unittest.TestCase):
+    def test_recovers_an_omitted_catalogue_docket_from_title_page(self):
+        self.assertEqual(
+            identify_original(listing(), TITLE + RECITAL),
+            Identity("micirct6", "26-000173-CB", FILED),
+        )
+
+    def test_filename_variants_supply_only_a_corroborating_hint(self):
+        for prefix in ("c6-", "c06_", "co6-", "c-06-"):
+            with self.subTest(prefix=prefix):
+                row = listing(prefix + "2026-173-cb.pdf", circuit=None)
+                self.assertEqual(filename_identity(row["publisher_path"])[0], 6)
+                self.assertEqual(identify_original(row, TITLE + RECITAL).court_id, "micirct6")
+
+    def test_filename_cannot_bind_a_foreign_court(self):
+        wrong = TITLE.replace("OAKLAND", "WAYNE") + RECITAL
+        with self.assertRaisesRegex(InvalidDocumentError, "court"):
+            identify_original(listing(), wrong)
+
+    def test_numeric_court_identity_works_without_a_county_label(self):
+        text = TITLE.replace(
+            "IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND",
+            "IN THE SIXTH JUDICIAL CIRCUIT COURT",
+        )
+        self.assertEqual(identify_original(listing(), text + RECITAL).court_id, "micirct6")
+
+    def test_recital_for_a_different_circuit_requires_review(self):
+        recital = "At a session of the 44th Circuit Court, on November 20, 2026."
+        with self.assertRaisesRegex(InvalidDocumentError, "court"):
+            identify_original(listing(), TITLE + recital)
+
+    def test_signed_date_has_to_match_and_an_unrelated_date_does_not_count(self):
+        self.assertEqual(identify_original(listing(), TITLE + "\f" + SIGNATURE).filed, FILED)
+        text = TITLE + "The defendant moved on November 20, 2026.\f/s/ Sample Judge\n11/19/26"
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), text)
+
+    def test_file_date_has_to_be_attributable(self):
+        good = "FILED November 20, 2026\n" + TITLE
+        self.assertEqual(identify_original(listing(), good).filed, FILED)
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), TITLE + "filed on November 20, 2026 its motion for ...")
+
+    def test_docket_in_a_body_reference_is_not_a_source_binding(self):
+        text = TITLE.replace("Case No. 26-000173-CB", "Case No. 26-000167-CB")
+        with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+            identify_original(listing(), text + RECITAL + "\fThe other case is 26-000173-CB.")
+
+    def test_filename_and_catalogue_docket_conflict_is_held(self):
+        with self.assertRaisesRegex(InvalidDocumentError, "filename disagree"):
+            identify_original(listing(docket="26-000167-CB"), TITLE + RECITAL)
+
+    def test_consolidated_dockets_preserve_both_exact_printed_ids(self):
+        text = TITLE.replace("OPINION AND ORDER", "CONSOLIDATED WITH:\nCase No. 26-000821-CB\nOPINION AND ORDER")
+        resolved = identify_original(listing(), text + RECITAL)
+        self.assertEqual(resolved.docket, "26-000173-CB, 26-000821-CB")
+
+    def test_explicit_other_county_case_is_not_added(self):
+        text = TITLE.replace("OPINION AND ORDER", "CONSOLIDATED WITH:\nWayne County No. 26-000821-CB\nOPINION AND ORDER")
+        self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
+
+    def test_proposed_order_is_rejected(self):
+        with self.assertRaisesRegex(InvalidDocumentError, "decision heading"):
+            identify_original(listing(), TITLE.replace("OPINION AND ORDER", "PROPOSED ORDER") + RECITAL)
