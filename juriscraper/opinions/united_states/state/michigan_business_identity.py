@@ -24,17 +24,17 @@ SPELLED_CIRCUITS = {
 }
 FILENAME_CIRCUIT = re.compile(r"c-?([0o]?[1-9]|[1-5][0-9])[-_]", re.I)
 DOCKET = re.compile(
-    r"(?<![0-9A-Z])((?:19|20)?[0-9]{2})\s*[-_–]\s*([0-9]{2,8})"
+    r"(?<![0-9A-Z])((?:19|20)?[0-9]{2})\s*[-_–]\s*([0-9](?:[ \t]*[0-9]){1,7})"
     r"\s*[-_–]\s*([A-Z]{2,4})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])",
     re.I,
 )
 DECISION_HEADING = re.compile(
-    r"(?:^[ \t]*|[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
-    r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b",
+    r"(?:^[ \t]*(?i:opinion|decision|order|judgment|ruling)\b|(?:[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
+    r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b)",
     re.M,
 )
 DOCKET_LABEL = re.compile(
-    r"\b(?:(?:case|file|docket|civil action)\s*(?:no?s?\.?|number|#)"
+    r"\b(?:(?:case|file|docket|civil action)\s*(?:n[o0]s?\.?|number|#)"
     r"|county\s+no\.?|no\.)\s*[:.#]?\s*(?P<prefix>[A-Z]-)?\s*$",
     re.I,
 )
@@ -65,7 +65,7 @@ def filename_identity(path):
 
 
 def docket_key(match):
-    return match[1][-2:], int(match[2]), match[3].upper()
+    return match[1][-2:], int("".join(match[2].split())), match[3].upper()
 
 
 def printed_dockets(header, county):
@@ -84,7 +84,7 @@ def printed_dockets(header, county):
             ):
                 continue
             key = docket_key(match)
-            spelling = "-".join((match[1], match[2], match[3].upper())) + (match[4] or "").upper()
+            spelling = "-".join((match[1], "".join(match[2].split()), match[3].upper())) + (match[4] or "").upper()
             spelling = (label["prefix"] or "").upper() + spelling
             verified.setdefault(key, set()).add(spelling)
     return verified
@@ -128,9 +128,14 @@ def has_publisher_date(front, tail_pages, when):
     stamped = "\n".join(front.splitlines()[:38])
     split_stamp = (
         rf"(?m)^[ \t]*FILED by [A-Z][^\n]{{0,55}} County (?:Circuit|Trial) Court[^\n]{{0,90}}\n"
-        rf"[ \t]*(?i:{numeral})[ \t]+[0-9]{{1,2}}:[0-9]{{2}}(?::[0-9]{{2}})?[ \t]+(?:AM|PM)\b"
+        rf"(?:[ \t]{{12,}}[^\n]{{1,140}}\n)?[ \t]*(?i:{numeral})[ \t]+"
+        rf"[0-9]{{1,2}}:[0-9]{{2}}(?::[0-9]{{2}})?[ \t]+(?:AM|PM)\b"
     )
-    official_stamp = re.search(stamp, stamped) or re.search(split_stamp, stamped)
+    county_stamp = (
+        rf"(?m)^[ \t]*RECEIVED AND FILED [A-Z][A-Z \t.']{{2,35}}\n"
+        rf"[ \t]*COUNTY CIRCUIT COURT[ -]*\n[ \t]*(?i:{numeral})[ \t]*$"
+    )
+    official_stamp = any(re.search(pattern, stamped) for pattern in (stamp, split_stamp, county_stamp))
     recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
     signature = re.compile(r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)", re.I)
@@ -140,6 +145,8 @@ def has_publisher_date(front, tail_pages, when):
         lines = [line for line in page[-4200:].splitlines() if line.strip()]
         for index, line in enumerate(lines):
             if signature.search(line) and re.search(exact, line, re.I):
+                signed_day = True
+            if re.search(header_date, line) and re.search(r"\bHon(?:orable)?\.?[ \t]+[A-Z]", line):
                 signed_day = True
             if standalone.fullmatch(line) or re.search(header_date, line):
                 neighbours = lines[max(0, index - 2):index + 3]

@@ -117,3 +117,21 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         text = TITLE.replace("26-000173-CB", "26-000137-CB") + RECITAL
         with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
             identify_original(listing(), text)
+
+    def test_word_column_between_clerk_and_timestamp_preserves_filed_date(self):
+        header = (
+            "FILED by Oakland County Circuit Court      2026-000173-CB\n"
+            "                         EXAMPLE COMPANY VS SAMPLE CORPORATION\n"
+            "  11/20/2026 4:17:22 PM\n"
+        )
+        self.assertEqual(identify_original(listing(), header + TITLE).filed, FILED)
+
+    def test_three_line_received_stamp_preserves_exact_date(self):
+        title = TITLE.replace("OAKLAND", "KENT")
+        text = "RECEIVED AND FILED KENT\nCOUNTY CIRCUIT COURT -\n11/20/2026\n" + title
+        row = listing("c17-2026-000173-cb.pdf", circuit=17)
+        self.assertEqual(identify_original(row, text).filed, FILED)
+
+    def test_label_and_serial_spacing_in_pdf_text(self):
+        text = TITLE.replace("Case No. 26-000173-CB", "Case N0: 26-000 173-CB")
+        self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")

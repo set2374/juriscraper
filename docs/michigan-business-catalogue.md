@@ -41,3 +41,5 @@ Root-Cause Review:
 The live pilot includes filed Macomb originals with a clerk stamp split across lines, St. Clair title pages with a local docket prefix, and Ingham order titles in a side column. Interpret the evidenced structural formats with the existing document extraction contract. A changed docket serial or a different signed day remains a hold.
 
 Three statewide catalogue links point to PDFs in the same official host's approved forms or appeals asset directories. Keep the alternate directories limited to recognizable circuit and docket filenames and require the same original-specific proof to qualify them. The signature date must appear on the signature line or in the adjacent signature block on the same page.
+
+The exact PDF text replay also shows clerk captions between the filing stamp and time, a three-line Kent received stamp, and Wayne case labels with a printed zero or a split serial. Normalize the labelled serial without allowing body references or correcting a numerical disagreement.
