@@ -27,12 +27,23 @@ ORDER_DATE = re.compile(
     re.I | re.M,
 )
 SIGNATURE = re.compile(r"^[ \t]*BY THE COURT\b[,:]?", re.I | re.M)
+DISPOSITION_DOCKETS = re.compile(
+    rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?\s+"
+    rf"({NUMBER}(?:[ \t]*,[ \t\n]*(?:and\s+)?{NUMBER}|\s+and\s+{NUMBER})*)(?![\w-])",
+    re.I,
+)
+DOCKET_NUMBER = re.compile(NUMBER, re.I)
 POLICY_HOLD = re.compile(
     r"\b(?:sealed|confidential)\s+(?:record|case|document|proceeding)\b"
     r"|\b(?:juvenile\s+(?:case|court|record)|dependency proceedings)\b",
     re.I,
 )
 POSTED = re.compile(r"\(Posted: ([A-Za-z]+ \d{1,2})(?:st|nd|rd|th) (20\d{2})\)")
+
+
+def canonical_docket(value):
+    docket = re.sub(r"[ \t-]+", "-", value.upper().replace(",", ""))
+    return re.sub(r"^(CR|CV|SA)(?=\d)", r"\1-", docket)
 
 
 def document_identifiers(text, listed, judge):
@@ -48,16 +59,15 @@ def document_identifiers(text, listed, judge):
 
     numbers = {}
     for marked, unmarked in DOCKET_FIELD.findall(cover[:boundary.start()]):
-        docket = re.sub(r"[ \t-]+", "-", (marked or unmarked).upper().replace(",", ""))
-        docket = re.sub(r"^(CR|CV|SA)(?=\d)", r"\1-", docket)
-        numbers.setdefault(docket, None)
+        numbers.setdefault(canonical_docket(marked or unmarked), None)
     if not 1 <= len(numbers) <= 8:
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")
 
+    dated_orders = list(ORDER_DATE.finditer(text))
     try:
         dates = {
             datetime.strptime(f"{day} {month} {year}", "%d %B %Y").date()
-            for day, month, year in ORDER_DATE.findall(text)
+            for day, month, year in (order.groups() for order in dated_orders)
         }
     except ValueError as error:
         raise InvalidDocumentError("Lycoming original has an invalid signed date") from error
@@ -67,6 +77,15 @@ def document_identifiers(text, listed, judge):
     issuer = re.escape(judge.split()[-1])
     if not signatures:
         raise InvalidDocumentError("Lycoming original lacks a court signature block")
+    disposition_start = dated_orders[-1].end()
+    disposition_end = signatures[-1].start()
+    if disposition_start > disposition_end:
+        raise InvalidDocumentError("Lycoming order date follows the signature block")
+    disposition = text[disposition_start:disposition_end]
+    for reference in DISPOSITION_DOCKETS.findall(disposition):
+        order_dockets = {canonical_docket(number) for number in DOCKET_NUMBER.findall(reference)}
+        if not order_dockets <= numbers.keys():
+            raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     signature_start = signatures[-1].end()
     signer = re.split(r"(?im)^[ \t]*(?:cc|copy)\s*:", text[signature_start:signature_start + 190], maxsplit=1)[0]
     if not re.search(rf"\b{issuer}\b[ \t]*,?[ \t]+(?:(?:Senior|President)[ \t]+)?Judge\b", signer, re.I):

@@ -45,6 +45,21 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CV-24-00724", FILED))
 
+    def test_disposition_dockets_must_be_supported_by_the_caption(self):
+        original = (
+            HEADER + "No. CR-377-2025\n       : CR-378-2025\nOPINION\n"
+            "An earlier motion under docket no. CR-101-2024 was denied.\n"
+            + ORDER.replace("By the Court", "Relief is denied with respect to\n"
+                            "docket nos. CR-377-2025, and CR-378-2025.\nBy the Court")
+        )
+        self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
+                         ("CR-377-2025, CR-378-2025", FILED))
+        for phrase in ("with respect to docket nos. CR-377-2025, and CR-562-2025",
+                       "under docket\nno. CR-562-2025"):
+            changed = original.replace("with respect to\ndocket nos. CR-377-2025, and CR-378-2025", phrase)
+            with self.subTest(phrase=phrase), self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+                lycoming.document_identifiers(changed, FILED, JUDGE)
+
     def test_uncorroborated_provenance_is_held(self):
         original = HEADER + "NO. CR-377-2025\nOPINION\n" + ORDER
         for altered, day, judge in (

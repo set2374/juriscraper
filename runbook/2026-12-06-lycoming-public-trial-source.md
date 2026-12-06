@@ -16,3 +16,11 @@ Root-Cause Review:
 - Fix strategy: restore the source registry invariant by connecting the court ID to its publisher roster through `OpinionSiteLinear`, binding each original to its full caption docket and corroborated signing metadata before native checkpoints advance.
 - Regression test: The unit test suites `tests/local/test_lycoming_trial_register.py` and `tests/local/test_carbon_trial_register.py` exercise pagination, scope and source denial, continued dockets, date and judge mismatch, policy markers and the pre-existing Carbon parser. EX131 also replays the exact publisher HTML.
 - Blast radius: native public trial source module and shared mechanical PDF transport. Existing Carbon and related court identities are preserved; rollback restores the prior source package and disables only the Lycoming source.
+
+## Docket conflicts in the signed disposition
+
+The June 26 Bond register original has three caption dockets, but the signed disposition names a fourth docket in a ruling on the defendant's motions. The text elsewhere repeatedly names a numerically adjacent caption docket. The caption-only identity parser could ingest this paper and silently omit the conflicting disposition docket.
+
+The document parser reuses its existing docket grammar and normalization to compare dockets explicitly covered by the dated disposition against the caption. It stops when the signed order names an unsupported docket. Docket mentions in the opinion body remain outside this check and the new check does not add docket identities by inference. An unresolved paper stays eligible for review through the existing publisher checkpoint.
+
+The EX131 unit test covers an extra order docket, wrapped docket references, several known caption dockets referenced together, and an unrelated motion discussed earlier. The deployed native extraction service separately checks the Bond original and the existing clear originals. Only the Lycoming parser and its verification test change. Rollback restores the preceding combined source package.
