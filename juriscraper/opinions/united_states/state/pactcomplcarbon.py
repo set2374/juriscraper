@@ -1,20 +1,16 @@
 """Published trial decisions from the Carbon County law journal."""
-import asyncio
 import re
 import unicodedata
 from datetime import datetime, timedelta
-from time import monotonic
-from urllib.parse import quote, unquote, urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
+from urllib.parse import quote, unquote, urljoin
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.string_utils import normalize_dashes
-from juriscraper.OpinionSiteLinear import OpinionSiteLinear
+from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 ORIGIN = "https://www.carboncourts.com"
 CATALOGUE = f"{ORIGIN}/lawjournal.html"
-AGENT = "Litigus Library public opinion collection"
 JUDGES = {
     "jmatika": "Joseph J. Matika",
     "jnanovic": "Roger N. Nanovic",
@@ -131,70 +127,11 @@ def caption_dockets(caption):
     return ", ".join(dict.fromkeys(numbers))
 
 
-class Site(OpinionSiteLinear):
-    checkpoint_published_originals = True
-    recheck_all_published_documents = True
-    publisher_metadata_authoritative = True
-    assess_pdf_text_density = True
-
-    def __init__(self, *args, **kwargs):
-        kwargs.update(trust_env=False, follow_redirects=False)
-        kwargs.setdefault("user_agent", AGENT)
-        super().__init__(*args, **kwargs)
-        self.court_id = self.__module__
-        self.url = CATALOGUE
-        self.status = "Unpublished"
-        self.publisher_original_hold_count = 0
-        self.rules = None
-        self.request_delay = 1.25
-        self.next_request = 0.0
-
-    @staticmethod
-    def require_publisher_response(response):
-        if (
-            response.status_code in (401, 403, 429)
-            or any(name in response.headers for name in ("retry-after", "cf-mitigated", "x-amzn-waf-action"))
-        ):
-            # Deliberately avoid the controller's transient transport retry.
-            raise ValueError("Carbon publisher declined the request")
-
-    async def _download(self, request_dict=None):
-        if self.test_mode_enabled():
-            return await super()._download(request_dict)
-        if self.rules is None:
-            robots_url = f"{ORIGIN}/robots.txt"
-            response = await self.request["session"].get(
-                robots_url, headers=self.request["headers"], timeout=15,
-            )
-            self.require_publisher_response(response)
-            if response.status_code not in (200, 404, 410):
-                response.raise_for_status()
-                raise ValueError("Carbon robots policy is unavailable")
-            rules = RobotFileParser(robots_url)
-            if response.status_code == 200:
-                if len(response.content) > 100_000 or not re.search(r"(?im)^\s*user-agent:", response.text):
-                    raise ValueError("Carbon robots policy is indeterminate")
-                rules.parse(response.text.splitlines())
-                self.request_delay = max(self.request_delay, rules.crawl_delay(AGENT) or 0)
-            else:
-                if re.search(r"captcha|access denied", response.text, re.I):
-                    raise ValueError("Carbon robots response is an access challenge")
-                rules.parse([])
-            self.rules = rules
-            await asyncio.sleep(self.request_delay)
-        if not self.rules.can_fetch(AGENT, self.url):
-            raise ValueError("Carbon publisher excludes the register")
-        payload = await super()._download(request_dict)
-        self.next_request = monotonic() + self.request_delay
-        return payload
-
-    def _post_process_response(self):
-        if not self.test_mode_enabled():
-            self.require_publisher_response(self.request["response"])
-        super()._post_process_response()
-
-    def _get_case_dates(self):
-        return [case["date"] for case in self.cases]
+class Site(PublisherOriginalSite):
+    archive_name = "Carbon"
+    origin = ORIGIN
+    catalogue = CATALOGUE
+    pdf_path = PDF_PATH
 
     async def _process_html(self):
         archive = {}
@@ -225,48 +162,6 @@ class Site(OpinionSiteLinear):
                 self.cases.append(rows[0])
         if not self.cases:
             raise ValueError("Carbon register returned no recognizable trial records")
-
-    async def download_content(self, download_url, doctor_is_available=True, media_root=""):
-        if self.test_mode_enabled():
-            return await super().download_content(download_url, doctor_is_available, media_root)
-        parts = urlsplit(download_url)
-        if (
-            (parts.scheme, parts.netloc, parts.query, parts.fragment) != ("https", urlsplit(ORIGIN).netloc, "", "")
-            or not PDF_PATH.fullmatch(unquote(parts.path).lstrip("/"))
-            or self.rules is None
-            or not self.rules.can_fetch(AGENT, download_url)
-        ):
-            raise InvalidDocumentError("Carbon original is outside the permitted archive")
-        await asyncio.sleep(max(0, self.next_request - monotonic()))
-        try:
-            async with self.request["session"].stream(
-                "GET", download_url, headers=self.request["headers"], timeout=40,
-            ) as response:
-                self.require_publisher_response(response)
-                if response.status_code in (404, 410):
-                    raise InvalidDocumentError("Carbon original is unavailable")
-                response.raise_for_status()
-                if re.search(r"\b(?:noindex|none)\b", response.headers.get("x-robots-tag", ""), re.I):
-                    raise InvalidDocumentError("Carbon publisher restricts indexing of this original")
-                if "application/pdf" not in response.headers.get("content-type", "").lower():
-                    raise ValueError("Carbon publisher returned unexpected document content")
-                body = bytearray()
-                async for block in response.aiter_bytes(65536):
-                    body.extend(block)
-                    if len(body) > 25_000_000:
-                        raise InvalidDocumentError("Carbon original exceeds the document size bound")
-        finally:
-            self.next_request = monotonic() + self.request_delay
-        original = bytes(body)
-        if not original.startswith(b"%PDF-"):
-            raise InvalidDocumentError("Carbon original is not a PDF")
-        return original
-
-    @staticmethod
-    def publisher_docket_family(docket):
-        alternatives = ["[[:space:]-]*".join(map(re.escape, part.strip().split("-")))
-                        for part in docket.split(",")]
-        return rf"(^|,[[:space:]]*)({'|'.join(alternatives)})([[:space:]]*,|$)"
 
     @staticmethod
     def identify_publisher_document(item, text):

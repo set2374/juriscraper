@@ -1,0 +1,93 @@
+from datetime import date, timedelta
+from unittest import IsolatedAsyncioTestCase, TestCase
+
+import httpx
+from lxml import html
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.importer import build_module_list
+from juriscraper.opinions.united_states.state import pactcompllycomi as lycoming
+from juriscraper.opinions.united_states.state import __all__ as state_sources
+
+FILED = date(2026, 6, 26)
+JUDGE = "Ryan M. Tira"
+HEADER = "IN THE COURT OF COMMON PLEAS OF LYCOMING COUNTY, PENNSYLVANIA\n"
+ORDER = "AND NOW, this 26th day of June, 2026\nBy the Court,\nHon. Ryan M. Tira, Judge\n"
+
+
+def listing(day, filename, *, category="Civil:"):
+    return f"""<div class="opinion">
+        <span class="title"><a href="{lycoming.Site.origin}/uploads/opinions/{filename}">Case v. Party</a></span>
+        <span class="date">{day:%m.%d.%Y}</span>
+        <span class="judge">{JUDGE}</span>
+        <span class="posted">(Posted: {day:%B} {day.day}th {day.year})</span>
+        <span class="category">{category}</span>
+    </div>"""
+
+
+class LycomingOriginalTests(TestCase):
+    def test_module_is_discoverable(self):
+        self.assertIn("pactcompllycomi", state_sources)
+        self.assertEqual(build_module_list(lycoming.__name__), [lycoming.__name__])
+
+    def test_caption_keeps_multiple_dockets_and_ignores_body_references(self):
+        text = (
+            HEADER + "Commonwealth: NO. CR-377-2025\n"
+            "                     : CR-378-2025\n"
+            "v.                   : CR-563-2025\n"
+            "OPINION\nNo. CR-100-2024 is cited here.\n" + ORDER
+        )
+        self.assertEqual(lycoming.document_identifiers(text, FILED, JUDGE),
+                         ("CR-377-2025, CR-378-2025, CR-563-2025", FILED))
+
+    def test_civil_number_preserves_its_full_serial(self):
+        original = HEADER + "Case: No. CV 24-00,724\nOPINION\n" + ORDER
+        self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
+                         ("CV-24-00724", FILED))
+
+    def test_uncorroborated_provenance_is_held(self):
+        original = HEADER + "NO. CR-377-2025\nOPINION\n" + ORDER
+        for altered, day, judge in (
+            (original.replace("LYCOMING", "CARBON"), FILED, JUDGE),
+            (original.replace("2025", "25"), FILED, JUDGE),
+            (original, FILED + timedelta(days=1), JUDGE),
+            (original, FILED, "Ryan C. Gardner"),
+            (original + "Sealed case", FILED, JUDGE),
+            (original.replace("Hon. Ryan M. Tira, Judge", "cc: Ryan M. Tira, Judge"), FILED, JUDGE),
+        ):
+            with self.subTest(altered=altered, day=day, judge=judge), self.assertRaises(InvalidDocumentError):
+                lycoming.document_identifiers(altered, day, judge)
+
+
+class LycomingRegisterTests(IsolatedAsyncioTestCase):
+    async def test_pages_follow_exact_publisher_links_without_using_post_date_as_filed(self):
+        today = date.today()
+        earlier = today - timedelta(days=16)
+        next_url = lycoming.Site.catalogue + "?page=2"
+        first = f'<section>{listing(today,"first.pdf")}<a class="next" href="{next_url}">Next</a></section>'
+        second = f'<section>{listing(earlier,"second.pdf")}</section>'
+
+        def response(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(200, text="User-agent: *\nDisallow: /admin")
+            return httpx.Response(200, text=second if str(request.url)==next_url else first)
+
+        site = lycoming.Site(transport=httpx.MockTransport(response))
+        site.request_delay = 0
+        self.addAsyncCleanup(site.close_session)
+        await site.parse()
+        self.assertEqual({entry["case_dates"] for entry in site}, {today, earlier})
+        self.assertTrue(all(entry["precedential_statuses"]=="Unpublished" for entry in site))
+        self.assertEqual(site.url, lycoming.Site.catalogue)
+
+    async def test_protected_rows_are_reported_and_external_urls_cannot_enter(self):
+        now = date.today()
+        site = lycoming.Site()
+        self.addAsyncCleanup(site.close_session)
+        page = html.fromstring(listing(now, "custody.pdf", category="Custody:"))
+        self.assertEqual(site.parse_register_page(page)[0][2], None)
+        self.assertEqual(site.publisher_original_hold_count, 1)
+        for url in ("https://example.org", lycoming.Site.origin+":9999"):
+            page = html.fromstring(listing(now, "wrong.pdf").replace(lycoming.Site.origin, url))
+            with self.assertRaisesRegex(ValueError, "decision identity"):
+                site.parse_register_page(page)
