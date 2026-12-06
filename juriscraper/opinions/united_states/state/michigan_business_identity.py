@@ -23,10 +23,17 @@ SPELLED_CIRCUITS = {
     "thirty-eighth": 38, "forty-fourth": 44, "forty-eighth": 48,
 }
 FILENAME_CIRCUIT = re.compile(r"c-?([0o]?[1-9]|[1-5][0-9])[-_]", re.I)
-DOCKET = re.compile(
-    r"(?<![0-9A-Z])((?:19|20)?[0-9]{2})\s*[-_–]\s*([0-9](?:[ \t]*[0-9]){1,7})"
-    r"\s*[-_–]\s*([A-Z]{2,4})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])",
-    re.I,
+DOCKET_YEAR = r"(?<![0-9A-Z])((?:19|20)?[0-9]{2})"
+DOCKET_SEPARATOR = r"\s*[-_–—]\s*"
+DOCKET_NUMBER_AND_CLASS = (
+    r"([0-9](?:[ \t]*[0-9]){1,7})"
+    rf"{DOCKET_SEPARATOR}([A-Z]{{2,4}})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])"
+)
+DOCKET = re.compile(DOCKET_YEAR + DOCKET_SEPARATOR + DOCKET_NUMBER_AND_CLASS, re.I)
+# Some original captions use a blank between the year and sequence. Treat a
+# blank as a delimiter only when the caller checks a first-page docket label.
+PRINTED_DOCKET = re.compile(
+    DOCKET_YEAR + rf"(?:{DOCKET_SEPARATOR}|[ \t]{{1,2}})" + DOCKET_NUMBER_AND_CLASS, re.I
 )
 DECISION_HEADING = re.compile(
     r"(?:^[ \t]*(?i:opinion|decision|order|judgment|ruling)\b|(?:[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
@@ -34,7 +41,8 @@ DECISION_HEADING = re.compile(
     re.M,
 )
 DOCKET_LABEL = re.compile(
-    r"\b(?:(?:case|file|docket|civil action)\s*(?:n[o0]s?\.?|number|#)"
+    r"\b(?:case[ \t]+no\.1(?=[ \t])"
+    r"|(?:case|file|docket|civil action)\s*(?:n[o0]s?\.?|number|#)"
     r"|county\s+no\.?|no\.)\s*[:.#]?\s*(?P<prefix>[A-Z]-)?\s*$",
     re.I,
 )
@@ -94,7 +102,7 @@ def printed_dockets(header, county):
     verified = {}
     lines = header.splitlines()
     for index, line in enumerate(lines):
-        for match in DOCKET.finditer(line):
+        for match in PRINTED_DOCKET.finditer(line):
             prefix = line[:match.start()]
             label = DOCKET_LABEL.search(prefix)
             if label is None and not prefix.strip() and index:

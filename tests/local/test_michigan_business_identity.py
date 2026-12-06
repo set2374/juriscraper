@@ -136,6 +136,27 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         text = TITLE.replace("Case No. 26-000173-CB", "Case N0: 26-000 173-CB")
         self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
 
+    def test_labelled_docket_typography_in_originals(self):
+        for caption in (
+            "Case No.1 26-000173-CB",
+            "Case No.: 26—000173—CB",
+            "Case No: 26 000173-CB",
+        ):
+            with self.subTest(caption=caption):
+                text = TITLE.replace("Case No. 26-000173-CB", caption)
+                self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
+
+    def test_docket_typography_does_not_admit_unbound_or_conflicting_numbers(self):
+        for caption in (
+            "Case No.12 26-000173-CB",
+            "Reference: 26 000173-CB",
+            "Case No.1 26-000175-CB",
+            "Case No: 26 000173 CBB",
+        ):
+            with self.subTest(caption=caption), self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+                text = TITLE.replace("Case No. 26-000173-CB", caption)
+                identify_original(listing(), text + RECITAL)
+
 
 class PublishedLayoutTests(unittest.TestCase):
     def test_ottawa_letter_spacing_with_a_matched_circuit(self):

@@ -81,3 +81,22 @@ Root-Cause Review:
 - Fix strategy: Use the existing verified docket-key representation to generate a conservative native candidate search over both database number fields. Preserve the literal original for the writer. Apply exact source-day and complete matching docket-key checks before crediting a stored URL.
 - Regression test: The Michigan catalogue tests exercise same-family variants and negative cases. An isolated EX131 PostgreSQL replay tests its actual regex dialect, and the linked publisher tests verify the native checkpoint and existing archive behavior.
 - Blast radius: This only applies to the Michigan Business Court adapter when launched through the paired native controller. Ambiguous stored families remain explicit identity holds.
+
+## Docket typography in original captions
+
+Native-Code-First Review:
+- Need: Recognize docket numbers in Michigan Business Court PDFs when native text extraction retains the original punctuation or spacing.
+- Search: Reviewed the existing publisher docket labels, number keys, and court and date qualification in `michigan_business_identity.py`. Compared those rules with archived title pages and their catalogue records.
+- Native option: Extend the existing first-page docket reader and keep the current publisher verification and native docket-family lookup.
+- Gap: The source includes em dashes, a Wayne County text rendering of `Case No.1`, and a Muskegon County caption with a space separating the year and number.
+- Decision: Extend the existing separator and caption rules. Restrict the space delimiter to labelled first-page docket recognition.
+- Duplication check: The existing lookup and writer still receive the same normalized docket form and the same court and filing-date evidence.
+
+Root-Cause Review:
+- Symptom: Public Michigan decisions are held even though their printed dockets match the catalogue and publisher filename numerically.
+- Root cause: The native label and delimiter expressions omit the three PDF text layouts, so the existing exact-key matcher never sees the matching docket.
+- Evidence: The Dec. 6 archived 2026 originals show the patterns in title pages 047, 125 and 262. Before the change, EX131 reproduced each hold with synthetic captions using the same syntax.
+- Scope: Michigan Business Court title-page docket text. Unlabelled numbers, different numeric keys, mismatched classes, wrong courts and contradictory dates remain subject to the same qualification.
+- Fix strategy: Recognize the documented label and docket delimiters before requiring the existing source agreement. Continue returning the same normalized form for downstream storage.
+- Regression test: Check all three layouts, invalid labels, unbound references, numeric mismatches and a missing final class separator. Replay the archived original PDFs against both source revisions.
+- Blast radius: Source parsing only. The native checkpoint and production release remain independently controlled by the archive admission workflow.
