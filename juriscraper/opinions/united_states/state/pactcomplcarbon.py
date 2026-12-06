@@ -9,6 +9,7 @@ from urllib.robotparser import RobotFileParser
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.string_utils import normalize_dashes
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 ORIGIN = "https://www.carboncourts.com"
@@ -20,7 +21,10 @@ JUDGES = {
     "jserfass": "Steven R. Serfass",
 }
 PDF_PATH = re.compile(r"Opinions/(jmatika|jnanovic|jserfass)/[^/?#]+[.]pdf\Z")
-LISTED_DATE = re.compile(r"[-\s](\d{1,2}[/-]\d{1,2}[/-]20\d{2})\s*[.]?\s*$")
+LISTED_DATE = re.compile(
+    r"[-\s](?P<date>\d{1,2}[/-]\d{1,2}[/-]20\d{2})"
+    r"(?:\s+\(Case No[.] (?P<docket>[A-Z]{2,4}-\d{1,7}-20\d{2})\))?\s*[.]?\s*$"
+)
 MONTH = r"January|February|March|April|May|June|July|August|September|October|November|December"
 ISSUED = re.compile(rf"({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s+(20\d{{2}})", re.I)
 FILED = re.compile(rf"\bFILED\s*[:\-]?\s*({ISSUED.pattern})", re.I)
@@ -200,18 +204,18 @@ class Site(OpinionSiteLinear):
                 continue
             match = PDF_PATH.fullmatch(unquote(path))
             label = option.get("title") or "".join(option.itertext()).removesuffix(" (PDF)")
-            date_match = LISTED_DATE.search(label)
+            date_match = LISTED_DATE.search(normalize_dashes(label))
             if not match or not date_match:
                 self.publisher_original_hold_count += 1
                 continue
             try:
-                listed = datetime.strptime(date_match[1].replace("-", "/"), "%m/%d/%Y").date()
+                listed = datetime.strptime(date_match["date"].replace("-", "/"), "%m/%d/%Y").date()
             except ValueError:
                 self.publisher_original_hold_count += 1
                 continue
             url = urljoin(ORIGIN, quote(path, safe="/%"))
             row = {"name": label[:date_match.start()].strip(), "url": url, "date": listed,
-                   "judge": JUDGES[match[1]], "docket": ""}
+                   "judge": JUDGES[match[1]], "docket": date_match["docket"] or ""}
             archive.setdefault(url, []).append(row)
         for url, rows in archive.items():
             if any(row != rows[0] for row in rows[1:]):
@@ -266,4 +270,8 @@ class Site(OpinionSiteLinear):
 
     @staticmethod
     def identify_publisher_document(item, text):
-        return document_identifiers(text, item["case_dates"], item["judges"])
+        docket, filed = document_identifiers(text, item["case_dates"], item["judges"])
+        listed_docket = item["docket_numbers"]
+        if listed_docket and docket != listed_docket:
+            raise InvalidDocumentError("Carbon register and original docket disagree")
+        return docket, filed

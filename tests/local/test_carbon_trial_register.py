@@ -99,6 +99,37 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
         self.assertEqual(entry["docket_numbers"], "")
         self.assertEqual(entry["precedential_statuses"], "Unpublished")
 
+    async def test_archive_date_delimiters_and_docket_annotations(self):
+        def register(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404, text="Not found")
+            return httpx.Response(200, text="""<select>
+                <option value="Opinions/jnanovic/plain.pdf" title="A–B v. C–12–4–2026">Plain</option>
+                <option value="Opinions/jnanovic/annotated.pdf" title="Case v. Party-12-4-2026 (Case No. SA-42-2026)">Annotated</option>
+                <option value="Opinions/jnanovic/month.pdf" title="Case v. Party–12-2026">Month only</option>
+                <option value="Opinions/jnanovic/amended.pdf" title="Case v. Party–12-4-2026 AMENDED">Amended</option>
+            </select>""")
+
+        site = carbon.Site(transport=httpx.MockTransport(register))
+        site.request_delay = 0
+        self.addAsyncCleanup(site.close_session)
+        await site.parse()
+        rows = {row["download_urls"].rsplit("/", 1)[1]: row for row in site}
+        self.assertEqual(rows.keys(), {"plain.pdf", "annotated.pdf"})
+        plain, annotated = rows["plain.pdf"], rows["annotated.pdf"]
+        self.assertEqual(site.publisher_original_hold_count, 2)
+        self.assertEqual(plain["case_dates"], LISTED)
+        self.assertEqual(plain["case_names"], "A–B v. C")
+        self.assertEqual(plain["docket_numbers"], "")
+        self.assertEqual(annotated["case_dates"], LISTED)
+        self.assertEqual(annotated["case_names"], "Case v. Party")
+        self.assertEqual(annotated["docket_numbers"], "SA-42-2026")
+        original = HEADER + "No. SA 42-2026\nOPINION\nNanovic, J. - December 4, 2026\n"
+        self.assertEqual(carbon.Site.identify_publisher_document(annotated, original),
+                         ("SA-42-2026", LISTED))
+        with self.assertRaisesRegex(InvalidDocumentError, "original docket disagree"):
+            carbon.Site.identify_publisher_document(annotated, original.replace("42", "48"))
+
     async def test_http_refusal_never_triggers_a_document_or_redirect_request(self):
         requests = []
 
