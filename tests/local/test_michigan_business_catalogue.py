@@ -3,6 +3,7 @@ from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.importer import build_module_list
 from juriscraper.opinions.united_states.state.michigan_business_catalogue import (
     ORIGIN,
     Site,
@@ -37,6 +38,14 @@ def page(number, items, *, total=3, per_page=2, sort="Newest"):
 
 
 class MichiganCatalogueRowTests(TestCase):
+    def test_state_sweep_discovers_exactly_one_michigan_business_catalogue(self):
+        module = Site.__module__
+        self.assertEqual(
+            build_module_list("juriscraper.opinions.united_states.state").count(module),
+            1,
+        )
+        self.assertEqual(Site().court_id.rsplit(".", 1)[-1], "micirct_business_catalogue")
+
     def test_missing_identifiers_remain_visible_to_qualification(self):
         listing = item(1, docket=None)
         listing["url"] = "/4a65ad/siteassets/business-court-opinions/c-44-order.pdf"

@@ -89,6 +89,7 @@ __all__ = [
     "minn",
     "mich",
     "michctapp",
+    "michigan_business_catalogue",
     "miss",
     "missctapp",
     # separating minn scrapers to prevent hitting rate limits

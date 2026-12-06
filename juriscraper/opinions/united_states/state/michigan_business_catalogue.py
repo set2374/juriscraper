@@ -107,11 +107,17 @@ class Site(PublisherOriginalSite):
     origin = ORIGIN
     catalogue = ENDPOINT
     pdf_path = re.compile(PDF_PATH.pattern.removeprefix("/"), PDF_PATH.flags)
+    catalogue_circuits = tuple(sorted(CIRCUITS))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.court_id = f"{__package__}.micirct_business_catalogue"
         self.request["headers"]["Accept"] = "application/json"
         self._listings = {}
+
+    @staticmethod
+    def circuit_source_id(circuit):
+        return f"{__package__}.micirct{circuit}_business_catalogue"
 
     async def bind_circuit(self, circuit, rows):
         """Expose a batch from partition_catalogue via the native Site interface."""
@@ -126,7 +132,7 @@ class Site(PublisherOriginalSite):
         if not all(self.archive_contains_url(url) for url in listings):
             raise ValueError("Michigan native batch contains an unverified locator")
         self._listings = listings
-        self.court_id = f"{__package__}.micirct{circuit}_business_catalogue"
+        self.court_id = self.circuit_source_id(circuit)
         self.url = ENDPOINT
         self.cases = [
             {"url": row["url"], "date": row["catalogue_date"],
