@@ -135,3 +135,50 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
     def test_label_and_serial_spacing_in_pdf_text(self):
         text = TITLE.replace("Case No. 26-000173-CB", "Case N0: 26-000 173-CB")
         self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
+
+
+class PublishedLayoutTests(unittest.TestCase):
+    def test_ottawa_letter_spacing_with_a_matched_circuit(self):
+        row = listing("c20-2026-000173-cb.pdf", circuit=20)
+        title = TITLE.replace("STATE OF MICHIGAN", "S T A TE OF M I C H I G A N").replace("OAKLAND", "OTTAWA")
+        self.assertEqual(identify_original(row, "FILED 11/20/2026\n" + title).court_id, "micirct20")
+        with self.assertRaises(InvalidDocumentError):
+            identify_original(row, "FILED 11/20/2026\n" + title.replace("OTTAWA", "KENT"))
+
+    def test_macomb_needs_both_the_clerk_stamp_and_issuing_caption(self):
+        row = listing("c16-2026-000173-cb.pdf", circuit=16)
+        title = TITLE.replace("MICHIGAN", "MICIDGAN").replace(
+            "IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND", "SIXTEENTH JUDICIAL CIRCUIT COURT"
+        )
+        filing = "FILED by Macomb County Circuit Court 11/20/2026\n"
+        self.assertEqual(identify_original(row, filing + title).court_id, "micirct16")
+        for stamp, caption in (
+            ("", title),
+            (filing, title.replace("SIXTEENTH", "SEVENTEENTH")),
+            (filing, title.replace("Case No. 26-000173-CB", "Case No. 26-000175-CB")),
+        ):
+            with self.subTest(stamp=stamp, caption=caption), self.assertRaises(InvalidDocumentError):
+                identify_original(row, stamp + caption)
+
+    def test_kent_dated_adjoining_judge_block(self):
+        row = listing("c17-2026-000173-cb.pdf", circuit=17)
+        title = TITLE.replace("OAKLAND", "KENT")
+        date_and_judge = "Dated: November 20, 2026\nat Grand Rapids, Michigan.       Honorable Example Judge\n"
+        self.assertEqual(identify_original(row, title + "\f" + date_and_judge).filed, FILED)
+        for tail in (
+            date_and_judge.replace("20,", "19,"),
+            date_and_judge.replace("Honorable Example Judge", ""),
+            date_and_judge.replace("at Grand Rapids", "at Port Huron"),
+            date_and_judge.replace("Dated:", "The motion was dated:"),
+        ):
+            with self.subTest(tail=tail), self.assertRaises(InvalidDocumentError):
+                identify_original(row, title + "\f" + tail)
+
+    def test_wrapped_kent_stamp_matches_issuing_county_and_date(self):
+        row = listing("c17-2026-000173-cb.pdf", circuit=17)
+        title = TITLE.replace("OAKLAND", "KENT")
+        stamp = "RECEIVED AND\nFILED KENT\nCOUNTY\nCIRCUIT\nCOURT -\n11/20/2026\n12:00:00 AM\n"
+        self.assertEqual(identify_original(row, stamp + title).filed, FILED)
+        for stamp_error in (stamp.replace("KENT", "OTTAWA"), stamp.replace("11/20/", "11/19/")):
+            with self.subTest(stamp=stamp_error), self.assertRaises(InvalidDocumentError):
+                identify_original(row, stamp_error + title)

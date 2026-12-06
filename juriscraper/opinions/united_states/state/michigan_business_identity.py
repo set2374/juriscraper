@@ -113,12 +113,21 @@ def printed_dockets(header, county):
 
 
 def court_from_header(header):
-    if not re.search(r"\bstate of michigan\b", header, re.I):
-        return None
     # Use the issuing-court caption above the parties. References to another
     # court later in the decision do not supply the issuing jurisdiction.
     top = "\n".join(line.strip() for line in header.splitlines() if line.strip())
-    top = "\n".join(top.splitlines()[:12])
+    top_lines = top.splitlines()[:12]
+    top = "\n".join(top_lines)
+    has_state_caption = re.search(r"\bstate of michigan\b", header, re.I) or any(
+        re.sub(r"[ \t]", "", line).casefold() == "stateofmichigan" for line in top_lines
+    )
+    # A stamped Macomb original can have an OCR error in the state line.
+    # The clerk stamp and the separate numbered heading must both identify it.
+    has_macomb_filing_heading = re.search(
+        r"(?im)^FILED by Macomb County Circuit Court\b", top
+    ) and re.search(r"(?im)^SIXTEENTH JUDICIAL CIRCUIT COURT[ \t]*$", top)
+    if not (has_state_caption or has_macomb_filing_heading):
+        return None
     courts = set()
     for circuit, county in CIRCUITS.items():
         name = re.escape(county).replace(r"\.", r"\.?")
@@ -137,7 +146,7 @@ def court_from_header(header):
     return circuit if circuit in CIRCUITS else None
 
 
-def has_publisher_date(front, tail_pages, when):
+def has_publisher_date(front, first_page, tail_pages, when, circuit):
     month = when.strftime("%B")
     abbreviated = when.strftime("%b")
     word = rf"(?:{month}|{abbreviated}\.?)"
@@ -157,15 +166,35 @@ def has_publisher_date(front, tail_pages, when):
         rf"(?m)^[ \t]*RECEIVED AND FILED [A-Z][A-Z \t.']{{2,35}}\n"
         rf"[ \t]*COUNTY CIRCUIT COURT[ -]*\n[ \t]*(?i:{numeral})[ \t]*$"
     )
-    official_stamp = any(re.search(pattern, stamped) for pattern in (stamp, split_stamp, county_stamp))
+    county = re.escape(CIRCUITS[circuit].upper())
+    wrapped_county_stamp = (
+        rf"(?m)^[ \t]*RECEIVED\s+AND\s+FILED\s+{county}\s+COUNTY\s+CIRCUIT\s+"
+        rf"COURT[ \t-]*\n[ \t]*(?i:{numeral})[ \t]*$"
+    )
+    official_stamp = any(
+        re.search(pattern, stamped)
+        for pattern in (stamp, split_stamp, county_stamp, wrapped_county_stamp)
+    )
     recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
     signature = re.compile(r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)", re.I)
     standalone = re.compile(rf"^\s*(?:(?:dated|date|signed)\s*:?\s*)?{exact}[\s._;]*$", re.I)
+    kent_dated_line = re.compile(rf"[ \t]*Dated:[ \t]*{exact}[ \t]*", re.I)
+    kent_signature = re.compile(
+        r"^[ \t]*at Grand Rapids, Michigan\.[ \t]+Hon(?:orable)?\.?[ \t]+[A-Z][a-z]",
+        re.I,
+    )
     signed_day = False
     for page in tail_pages:
         lines = [line for line in page[-4200:].splitlines() if line.strip()]
         for index, line in enumerate(lines):
+            if (
+                circuit == 17
+                and kent_dated_line.fullmatch(line)
+                and index + 1 < len(lines)
+                and kent_signature.search(lines[index + 1])
+            ):
+                signed_day = True
             if signature.search(line) and re.search(exact, line, re.I):
                 signed_day = True
             if re.search(header_date, line) and re.search(r"\bHon(?:orable)?\.?[ \t]+[A-Z]", line):
@@ -177,7 +206,7 @@ def has_publisher_date(front, tail_pages, when):
     return bool(
         official_stamp
         or re.search(recital, front)
-        or re.search(header_date, "\n".join(front.splitlines()[:24]))
+        or re.search(header_date, "\n".join(first_page.splitlines()[:24]))
         or signed_day
     )
 
@@ -214,7 +243,7 @@ def identify_original(row, text):
         expected.update(document)
 
     when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, pages[-2:], when):
+    if not isinstance(when, date) or not has_publisher_date(front, header, pages[-2:], when, circuit):
         raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
