@@ -100,3 +100,22 @@ Root-Cause Review:
 - Fix strategy: Recognize the documented label and docket delimiters before requiring the existing source agreement. Continue returning the same normalized form for downstream storage.
 - Regression test: Check all three layouts, invalid labels, unbound references, numeric mismatches and a missing final class separator. Replay the archived original PDFs against both source revisions.
 - Blast radius: Source parsing only. The native checkpoint and production release remain independently controlled by the archive admission workflow.
+
+## Wayne County filing stamps
+
+Native-Code-First Review:
+- Need: Read the filing date in the Wayne County clerk's vertical stamp when the normal document text omits it.
+- Search: Compared native text extraction, first-page OCR, the signed title pages, and the existing linked-publisher checkpoint.
+- Native option: Reuse the source engine's linked-publisher intake and Doctor's existing single-page bitonal conversion and OCR.
+- Gap: The normal text output can break the rotated stamp across characters and lines even when it extracts the rest of the order.
+- Decision: Allow a bounded page-one OCR retry after the native text independently binds the circuit and docket. Interpret just the observed leading Wayne stamp layouts.
+- Duplication check: The original PDF, body-text extraction, privacy handling, native docket binding and checkpoint remain in the existing writer.
+
+Root-Cause Review:
+- Symptom: Wayne Circuit orders with dates in readable filing stamps remain pending in the nightly catalogue.
+- Root cause: The ordinary extraction treats the date as rotated marginal text. Other text in the order prevents the empty-document OCR branch from running.
+- Evidence: The December 6 archived replay includes visually verified docket, clerk and time in the stamp, a nearby date that conflicts with the catalogue, and OCR outputs with incomplete labels.
+- Scope: Michigan's Wayne Circuit originals with matched title-page identity. Require the same complete docket and catalogue date in a recognized clerk stamp.
+- Fix strategy: Mark the missing-date result as eligible for source-specific OCR. Preserve the original native text for the title-page identity check. Accept the OCR evidence only after the same source adapter verifies the issuer, exact day, time and docket.
+- Regression test: Check both stamp line orders and reject a conflicting date, wrong issuer, wrong docket, invalid clock time and a body reference.
+- Blast radius: The configured Wayne source only. Existing filings continue to use matching native archival checkpoints.

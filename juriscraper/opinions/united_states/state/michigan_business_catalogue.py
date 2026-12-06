@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.michigan_business_identity import (
     CIRCUITS,
+    MissingMichiganPublisherDate,
     docket_keys,
     expected_docket_keys,
     filename_identity,
@@ -145,11 +146,14 @@ class Site(PublisherOriginalSite):
         self.downloader_executed = True
         return await super().parse()
 
-    def identify_publisher_document(self, item, text):
+    def needs_publisher_clerk_stamp_ocr(self, error):
+        return self.court_id == self.circuit_source_id(3) and isinstance(error, MissingMichiganPublisherDate)
+
+    def identify_publisher_document(self, item, text, *, first_page_ocr=None):
         row = self._listings.get(item["download_urls"])
         if row is None or row["catalogue_date"] != item["case_dates"]:
             raise InvalidDocumentError("Michigan original does not match the bound catalogue row")
-        identity = identify_original(row, text)
+        identity = identify_original(row, text, first_page_ocr=first_page_ocr)
         if not self.court_id.endswith(f".{identity.court_id}_business_catalogue"):
             raise InvalidDocumentError("Michigan original does not match the bound circuit")
         return identity.docket, identity.filed

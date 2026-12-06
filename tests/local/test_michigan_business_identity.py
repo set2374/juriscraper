@@ -4,6 +4,7 @@ from datetime import date
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.michigan_business_identity import (
     Identity,
+    MissingMichiganPublisherDate,
     filename_identity,
     identify_original,
 )
@@ -157,6 +158,40 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
                 text = TITLE.replace("Case No. 26-000173-CB", caption)
                 identify_original(listing(), text + RECITAL)
 
+    def test_wayne_first_page_filing_stamp_can_bind_a_missing_date(self):
+        row = listing("c03-2026-000173-cb.pdf", circuit=3)
+        text = TITLE.replace("OAKLAND", "WAYNE")
+        with self.assertRaises(MissingMichiganPublisherDate):
+            identify_original(row, text)
+        for stamp in (
+            "WAYNE COUNTY CLERK — 11/20/2026 9:25AM Example Clerk\n\n"
+            "26-000173-CB FILED INMY OFFICE Sample Clerk",
+            "11/20/2026 9:25 AM Example Clerk\nWAYNE COUNTY CLERK\n"
+            "26-000173-CB FILED IN MY OFFICE Sample Clerk",
+        ):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(
+                    identify_original(row, text, first_page_ocr=stamp),
+                    Identity("micirct3", "26-000173-CB", FILED),
+                )
+
+    def test_wayne_filing_stamp_requires_issuer_docket_and_matching_clerk_date(self):
+        row = listing("c03-2026-000173-cb.pdf", circuit=3)
+        text = TITLE.replace("OAKLAND", "WAYNE")
+        stamp = "WAYNE COUNTY CLERK 11/20/2026 9:25 AM\n26-000173-CB FILED IN MY OFFICE"
+        for invalid in (
+            stamp.replace("11/20/", "11/19/"),
+            stamp.replace("WAYNE", "OAKLAND"),
+            stamp.replace("000173", "000171"),
+            stamp.replace("9:25 AM", "19:25 AM"),
+            "EXHIBIT TO DECISION\n" + stamp,
+        ):
+            with self.subTest(stamp=invalid), self.assertRaises(MissingMichiganPublisherDate):
+                identify_original(row, text, first_page_ocr=invalid)
+        with self.assertRaises(MissingMichiganPublisherDate):
+            identify_original(listing(), TITLE, first_page_ocr=stamp)
+        with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+            identify_original(row, text.replace("000173", "000171"), first_page_ocr=stamp)
 
 class PublishedLayoutTests(unittest.TestCase):
     def test_ottawa_letter_spacing_with_a_matched_circuit(self):

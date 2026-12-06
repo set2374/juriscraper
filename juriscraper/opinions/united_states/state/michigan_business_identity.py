@@ -51,6 +51,18 @@ CIRCUIT_HEADING = re.compile(
     r"(?:judicial\s+)?circuit\s+(?:court\b|for\s+(?:the\s+)?(?:county\b|[A-Z]))",
     re.I,
 )
+WAYNE_CLERK = "WAYNE COUNTY CLERK"
+WAYNE_CLERK_PREFIX = re.compile(r"^WAYNE COUNTY CLERK[ \t=_—-]+", re.I)
+WAYNE_STAMP_TIME = re.compile(
+    r"^(?P<month>[0-9]{1,2})/(?P<day>[0-9]{1,2})/(?P<year>[0-9]{4})[ \t]+"
+    r"(?:[1-9]|1[0-2]):[0-5][0-9][ \t]*(?:AM|PM)\b",
+    re.I,
+)
+WAYNE_STAMP_FILED = re.compile(r"[ \t]+FILED[ \t]+IN[ \t]*MY[ \t]+OFFICE\b", re.I)
+
+
+class MissingMichiganPublisherDate(InvalidDocumentError):
+    """The original had bound court and docket evidence but no verified date."""
 
 
 @dataclass(frozen=True)
@@ -219,7 +231,33 @@ def has_publisher_date(front, first_page, tail_pages, when, circuit):
     )
 
 
-def identify_original(row, text):
+def wayne_clerk_stamp_matches(first_page, when, expected):
+    """Match the OCR-rendered vertical clerk stamp at the top of page one."""
+    if not isinstance(first_page, str):
+        return False
+    lines = [line.strip() for line in first_page.splitlines() if line.strip()][:3]
+    if len(lines) < 2:
+        return False
+
+    if clerk := WAYNE_CLERK_PREFIX.match(lines[0]):
+        timestamp, filing = lines[0][clerk.end():], lines[1]
+    elif len(lines) == 3 and lines[1].upper() == WAYNE_CLERK:
+        timestamp, filing = lines[0], lines[2]
+    else:
+        return False
+
+    time_match = WAYNE_STAMP_TIME.match(timestamp)
+    filed_match = WAYNE_STAMP_FILED.search(filing)
+    return bool(
+        time_match
+        and filed_match
+        and tuple(int(time_match[field]) for field in ("year", "month", "day"))
+        == (when.year, when.month, when.day)
+        and docket_keys(filing[:filed_match.start()]) == expected
+    )
+
+
+def identify_original(row, text, *, first_page_ocr=None):
     """Return the verified identity of an original or give a bounded hold."""
     if not isinstance(text, str) or not text.strip():
         raise InvalidDocumentError("Michigan original has no verified text")
@@ -251,8 +289,12 @@ def identify_original(row, text):
         expected.update(document)
 
     when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, header, pages[-2:], when, circuit):
+    if not isinstance(when, date):
         raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
+    if not has_publisher_date(front, header, pages[-2:], when, circuit) and not (
+        circuit == 3 and wayne_clerk_stamp_matches(first_page_ocr, when, expected)
+    ):
+        raise MissingMichiganPublisherDate("Michigan original lacks a matching issue or filing date")
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
     docket = ", ".join(next(iter(spellings)) for key, spellings in document.items() if key in expected)
