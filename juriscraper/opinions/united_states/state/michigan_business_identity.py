@@ -28,15 +28,19 @@ DOCKET = re.compile(
     r"\s*[-_–]\s*([A-Z]{2,4})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])",
     re.I,
 )
-DECISION_HEADING = re.compile(r"^\s*(?:opinion|decision|order|judgment|ruling)\b", re.I | re.M)
+DECISION_HEADING = re.compile(
+    r"(?:^[ \t]*|[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
+    r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b",
+    re.M,
+)
 DOCKET_LABEL = re.compile(
     r"\b(?:(?:case|file|docket|civil action)\s*(?:no?s?\.?|number|#)"
-    r"|county\s+no\.?|no\.)\s*[:.#]?\s*$",
+    r"|county\s+no\.?|no\.)\s*[:.#]?\s*(?P<prefix>[A-Z]-)?\s*$",
     re.I,
 )
 CIRCUIT_HEADING = re.compile(
     r"(?:\b([0-9]{1,2})(?:st|nd|rd|th)\s+|\b(" + "|".join(SPELLED_CIRCUITS) + r")\s+)"
-    r"(?:judicial\s+)?circuit court\b",
+    r"(?:judicial\s+)?circuit\s+(?:court\b|for\s+(?:the\s+)?(?:county\b|[A-Z]))",
     re.I,
 )
 
@@ -71,7 +75,9 @@ def printed_dockets(header, county):
         for match in DOCKET.finditer(line):
             prefix = line[:match.start()]
             label = DOCKET_LABEL.search(prefix)
-            if label is None and not (index and DOCKET_LABEL.search(lines[index - 1])):
+            if label is None and not prefix.strip() and index:
+                label = DOCKET_LABEL.search(lines[index - 1])
+            if label is None:
                 continue
             if label and label[0].lower().startswith("county") and not re.search(
                 rf"\b{re.escape(county)}\s+county\b", prefix, re.I
@@ -79,6 +85,7 @@ def printed_dockets(header, county):
                 continue
             key = docket_key(match)
             spelling = "-".join((match[1], match[2], match[3].upper())) + (match[4] or "").upper()
+            spelling = (label["prefix"] or "").upper() + spelling
             verified.setdefault(key, set()).add(spelling)
     return verified
 
@@ -119,7 +126,11 @@ def has_publisher_date(front, tail, when):
     exact = rf"(?:{numeral}|{name})"
     stamp = rf"(?m)^[ \t]*(?:FILED|ENTERED)\b[^\n]{{0,120}}(?i:{exact})"
     stamped = "\n".join(front.splitlines()[:38])
-    official_stamp = re.search(stamp, stamped)
+    split_stamp = (
+        rf"(?m)^[ \t]*FILED by [A-Z][^\n]{{0,55}} County (?:Circuit|Trial) Court[^\n]{{0,90}}\n"
+        rf"[ \t]*(?i:{numeral})[ \t]+[0-9]{{1,2}}:[0-9]{{2}}(?::[0-9]{{2}})?[ \t]+(?:AM|PM)\b"
+    )
+    official_stamp = re.search(stamp, stamped) or re.search(split_stamp, stamped)
     recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
     signature = r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)"
@@ -171,7 +182,7 @@ def identify_original(row, text):
         expected.update(document)
 
     when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, pages[-1][-4200:], when):
+    if not isinstance(when, date) or not has_publisher_date(front, "\n".join(pages[-2:])[-7600:], when):
         raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")

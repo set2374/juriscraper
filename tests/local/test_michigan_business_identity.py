@@ -98,3 +98,22 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
     def test_proposed_order_is_rejected(self):
         with self.assertRaisesRegex(InvalidDocumentError, "decision heading"):
             identify_original(listing(), TITLE.replace("OPINION AND ORDER", "PROPOSED ORDER") + RECITAL)
+
+    def test_split_clerk_filing_stamp_corroborates_the_exact_calendar_day(self):
+        text = "FILED by Oakland County Circuit Court    2026-000173-CB\n11/20/2026 4:17:22 PM\n" + TITLE
+        self.assertEqual(identify_original(listing(), text).filed, FILED)
+
+    def test_case_title_can_follow_a_side_column_in_a_circuit_caption(self):
+        text = TITLE.replace("IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND", "IN THE 6TH JUDICIAL CIRCUIT FOR OAKLAND COUNTY")
+        text = text.replace("OPINION AND ORDER", "Defendant.                          OPINION & ORDER")
+        self.assertEqual(identify_original(listing(), text + RECITAL).court_id, "micirct6")
+
+    def test_local_case_prefix_is_preserved_from_the_original(self):
+        text = TITLE.replace("OAKLAND", "ST. CLAIR").replace("Case No. 26-", "Case No. W-26-")
+        row = listing("c31-2026-000173-cb.pdf", circuit=31)
+        self.assertEqual(identify_original(row, text + "\f" + SIGNATURE).docket, "W-26-000173-CB")
+
+    def test_numerical_docket_disagreement_remains_held(self):
+        text = TITLE.replace("26-000173-CB", "26-000137-CB") + RECITAL
+        with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+            identify_original(listing(), text)

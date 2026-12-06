@@ -37,3 +37,5 @@ Root-Cause Review:
 - Fix strategy: Enforce the source identity contract with a bounded first-page court and case heading and an exact date from a docket stamp, issuance recital, or signed end matter. The filename supplies corroboration when the record omits a docket.
 - Regression test: The regression test fixture suite in tests/local/test_michigan_business_identity.py covers filename spellings, surviving case numbers, multiple cases, conflicting courts, mismatched dates, and body-only evidence. Replay live frozen originals on EX131.
 - Blast radius: Qualification reads the publisher original and records explicit holds for incomplete evidence. Production application and recurring activation depend on the existing native access and identity checks. Provider state and historical vectors stay outside this path.
+
+The live pilot includes filed Macomb originals with a clerk stamp split across lines, St. Clair title pages with a local docket prefix, and Ingham order titles in a side column. Interpret the evidenced structural formats with the existing document extraction contract. A changed docket serial or a different signed day remains a hold.
