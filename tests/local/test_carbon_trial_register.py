@@ -1,0 +1,72 @@
+from datetime import date
+from unittest import IsolatedAsyncioTestCase, TestCase
+
+import httpx
+from lxml import html
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.opinions.united_states.state import pactcomplcarbon as carbon
+
+LISTED = date(2026, 12, 4)
+JUDGE = "Roger N. Nanovic"
+HEADER = "IN THE COURT OF COMMON PLEAS OF CARBON COUNTY, PENNSYLVANIA\n"
+
+
+class CarbonDocumentIdentityTests(TestCase):
+    def test_caption_dockets_and_signed_date_come_from_original(self):
+        original = HEADER + "No. 25-CV-0010\nNo. 25-CV-0011\nMEMORANDUM OPINION\nNanovic, P. J. - December 3, 2026\nNo. 99-1234 is cited.\n"
+        actual = carbon.document_identifiers(original, LISTED, JUDGE)
+        self.assertEqual(actual, ("25-CV-0010, 25-CV-0011", date(2026, 12, 3)))
+        self.assertEqual(carbon.document_identifiers(
+            original.replace(HEADER, HEADER + "Filed December 4, 2026\n"), LISTED, JUDGE
+        )[1], LISTED)
+
+    def test_rejects_wrong_or_truncated_identifiers(self):
+        base = HEADER + "No. {}\nOPINION\nNanovic, P. J. - {}\n"
+        for docket, signed, judge in (
+            ("25-0 ?55", "December 4, 2026", JUDGE),
+            ("25-0010, 25-0011", "December 4, 2026", JUDGE),
+            ("25-0010", "December 6, 2026", JUDGE),
+            ("25-0010", "December 4, 2026", "Steven R. Serfass"),
+        ):
+            with self.subTest(docket=docket, signed=signed, judge=judge):
+                with self.assertRaises(InvalidDocumentError):
+                    carbon.document_identifiers(base.format(docket, signed), LISTED, judge)
+
+
+class CarbonRegisterTests(IsolatedAsyncioTestCase):
+    async def test_archive_links_are_unique_and_appellate_links_are_excluded(self):
+        site = carbon.Site()
+        self.addAsyncCleanup(site.close_session)
+        site.html = html.fromstring("""
+            <select>
+              <option value="Opinions/jnanovic/one.pdf" title="Case One-12-4-2026">Case One</option>
+              <option value="Opinions/jnanovic/one.pdf" title="Case One-12-4-2026">Case One</option>
+              <option value="Opinions/appellate/appeal.pdf" title="Appeal-12-4-2026">Appeal</option>
+              <option value="Opinions/jmatika/ambiguous.pdf" title="Case Two-12-3-2026">Case Two</option>
+              <option value="Opinions/jmatika/ambiguous.pdf" title="Case Three-12-3-2026">Case Three</option>
+              <option value="Opinions/jserfass/undated.pdf" title="No date">No date</option>
+              <option value="Opinions/jserfass/escape%2Fp.pdf" title="Invalid URL-12-4-2026">Invalid URL</option>
+            </select>""")
+        await site._process_html()
+        self.assertEqual(site.publisher_original_hold_count, 3)
+        self.assertEqual(len(site.cases), 1)
+        self.assertEqual(site.cases[0]["url"], f"{carbon.ORIGIN}/Opinions/jnanovic/one.pdf")
+        self.assertEqual(site.cases[0]["date"], LISTED)
+        self.assertEqual(site.cases[0]["docket"], "")
+
+    async def test_http_refusal_never_triggers_a_document_or_redirect_request(self):
+        requests = []
+
+        def refuse(request):
+            requests.append(str(request.url))
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404, text="Not found")
+            return httpx.Response(503, headers={"cf-mitigated": "challenge"}, text="refused")
+
+        site = carbon.Site(transport=httpx.MockTransport(refuse))
+        site.request_delay = 0
+        self.addAsyncCleanup(site.close_session)
+        with self.assertRaisesRegex(ValueError, "declined"):
+            await site._download()
+        self.assertEqual(requests, [carbon.ORIGIN + "/robots.txt", carbon.CATALOGUE])
