@@ -62,3 +62,22 @@ Root-Cause Review:
 - Fix strategy: Retain every source row as a unique candidate or an explicit hold, then pass each homogeneous circuit through OpinionSiteLinear and verify its PDF against the bound circuit and the original listing.
 - Regression test: Partition tests require every row be accounted for, exclude conflicting shared URLs, exercise native parsing, and verify that a cross-circuit original cannot enter the writer. Replay the frozen public roster on EX131.
 - Blast radius: External source adapter and tests. The existing engine owns publication and checkpoint policy. The sweep must explicitly consume the circuit batches before this source can run nightly.
+
+## Stored docket and original reconciliation
+
+Native-Code-First Review:
+- Need: Keep a repeated publisher decision from opening a parallel native docket, and give the original checkpoint a source-specific identity test.
+- Search: Read `juriscraper/PublisherOriginalSite.py` at publisher_docket_family, `juriscraper/opinions/united_states/state/michigan_business_identity.py` at printed_dockets and identify_original, and the isolated engine's `cl/scrapers/management/commands/cl_scrape_opinions.py` at published_original_checkpoint and check_archive_docket_edition.
+- Native option: Reuse the original checkpoint, court-scoped docket-family lookup, and exact native writer.
+- Gap: The native family pattern assumes the same year and serial strings, and the linked checkpoint permits a date difference for publishers whose register gives a different day.
+- Decision: Extend Michigan's candidate-family pattern and expose the catalogue's existing verified number keys and exact day to the native checkpoint.
+- Duplication check: The broader family is only a conflict search. The engine still owns the docket binding, duplicate check, stored archive digests, privacy and writes.
+
+Root-Cause Review:
+- Symptom: Variants in otherwise matching Michigan dockets can escape the native docket-family query, and date or docket drift could receive checkpoint credit at a known URL.
+- Root cause: The official catalogue, PDF filenames and printed court captions represent equivalent docket fields with different centuries, padding, delimiters and locals. The generic URL-led checkpoint lacks Michigan's exact-date and documented docket rules.
+- Evidence: The Dec. 6 frozen official roster yielded 647 catalogue/filename year-spelling changes, 92 serial-padding changes and court-printed prefixes such as St. Clair's W. Production contains a consolidated Oakland docket with the same two numbers joined differently in the register.
+- Scope: The affected class is recognized Michigan docket tokens and consolidated lists within one issuing court. Counterexamples include different years, nonmatching classes, partial serials, contradictory catalogue/filename keys, and ambiguous alternate spellings.
+- Fix strategy: Use the existing verified docket-key representation to generate a conservative native candidate search over both database number fields. Preserve the literal original for the writer. Apply exact source-day and complete matching docket-key checks before crediting a stored URL.
+- Regression test: The Michigan catalogue tests exercise same-family variants and negative cases. An isolated EX131 PostgreSQL replay tests its actual regex dialect, and the linked publisher tests verify the native checkpoint and existing archive behavior.
+- Blast radius: This only applies to the Michigan Business Court adapter when launched through the paired native controller. Ambiguous stored families remain explicit identity holds.

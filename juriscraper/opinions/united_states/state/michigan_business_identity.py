@@ -68,6 +68,28 @@ def docket_key(match):
     return match[1][-2:], int("".join(match[2].split())), match[3].upper()
 
 
+def docket_keys(value):
+    """Read all tokens of a native Michigan docket, including a local prefix."""
+    keys = set()
+    for number in (value or "").split(","):
+        part = re.sub(r"^[A-Z]-", "", number.strip(), flags=re.I)
+        match = DOCKET.fullmatch(part)
+        if match is None:
+            return set()
+        keys.add(docket_key(match))
+    return keys
+
+
+def expected_docket_keys(listed, file_docket):
+    expected = {docket_key(match) for match in DOCKET.finditer(listed or "")}
+    if file_docket:
+        key = docket_key(file_docket)
+        if expected and key not in expected:
+            raise InvalidDocumentError("Michigan docket listing and publisher filename disagree")
+        expected.add(key)
+    return expected
+
+
 def printed_dockets(header, county):
     verified = {}
     lines = header.splitlines()
@@ -184,13 +206,7 @@ def identify_original(row, text):
     if circuit is None or hints != {circuit} or session_circuits - hints:
         raise InvalidDocumentError("Michigan original court does not agree with its publisher identity")
 
-    listed = row.get("docket")
-    expected = {docket_key(match) for match in DOCKET.finditer(listed or "")}
-    if file_docket:
-        key = docket_key(file_docket)
-        if expected and key not in expected:
-            raise InvalidDocumentError("Michigan docket listing and publisher filename disagree")
-        expected.add(key)
+    expected = expected_docket_keys(row.get("docket"), file_docket)
     document = printed_dockets(header, CIRCUITS[circuit])
     if not expected or not expected <= document.keys() or any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original lacks matching labelled case numbers")

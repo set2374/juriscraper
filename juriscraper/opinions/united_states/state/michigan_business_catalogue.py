@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.michigan_business_identity import (
     CIRCUITS,
+    docket_keys,
+    expected_docket_keys,
     filename_identity,
     identify_original,
 )
@@ -108,6 +110,7 @@ class Site(PublisherOriginalSite):
     catalogue = ENDPOINT
     pdf_path = re.compile(PDF_PATH.pattern.removeprefix("/"), PDF_PATH.flags)
     catalogue_circuits = tuple(sorted(CIRCUITS))
+    publisher_match_raw_docket = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -150,6 +153,30 @@ class Site(PublisherOriginalSite):
         if not self.court_id.endswith(f".{identity.court_id}_business_catalogue"):
             raise InvalidDocumentError("Michigan original does not match the bound circuit")
         return identity.docket, identity.filed
+
+    @staticmethod
+    def publisher_docket_family(docket):
+        """Find candidate native aliases without changing the original docket."""
+        keys = docket_keys(docket)
+        if not keys:
+            raise InvalidDocumentError("Michigan original has no complete docket tokens")
+        separator = r"[[:space:]_–-]+"
+        numbers = [
+            rf"(?:19|20)?{year}{separator}0*{serial}{separator}{kind}"
+            for year, serial, kind in sorted(keys)
+        ]
+        return rf"(^|[^[:alnum:]])(?:{'|'.join(numbers)})($|[^[:alnum:]])"
+
+    def publisher_checkpoint_matches(self, url, docket, filed):
+        row = self._listings.get(url)
+        if row is None or row["catalogue_date"] != filed:
+            return False
+        _, file_docket = filename_identity(row["publisher_path"])
+        try:
+            expected = expected_docket_keys(row["docket"], file_docket)
+        except InvalidDocumentError:
+            return False
+        return bool(expected and expected == docket_keys(docket))
 
     def archive_contains_url(self, url):
         return isinstance(url, str) and url.startswith(ORIGIN + "/") and document_url(url[len(ORIGIN):]) == url

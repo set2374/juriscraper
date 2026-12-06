@@ -1,4 +1,5 @@
 from datetime import date
+import re
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock
 
@@ -38,6 +39,23 @@ def page(number, items, *, total=3, per_page=2, sort="Newest"):
 
 
 class MichiganCatalogueRowTests(TestCase):
+    def test_docket_family_catches_aliases_without_crediting_other_cases(self):
+        pattern = Site.publisher_docket_family("W-24-000219-CB, 23-00674-CK")
+        python_pattern = re.compile(
+            pattern.replace("[:space:]", r"\s").replace("[:alnum:]", "A-Za-z0-9"),
+            re.I,
+        )
+        for alias in ("24-219-CB", "W-2024_000219_CB", "2024 – 00219 – CB",
+                      "2023-674-CK", "2022-199-CB and 2024-219-CB"):
+            with self.subTest(alias=alias):
+                self.assertIsNotNone(python_pattern.search(alias))
+        for unrelated in ("2024-2190-CB", "2025-219-CB", "2024-219-CBB",
+                          "2024-1219-CB", "2024-219-CK", "2023-674-CB"):
+            with self.subTest(unrelated=unrelated):
+                self.assertIsNone(python_pattern.search(unrelated))
+        with self.assertRaisesRegex(InvalidDocumentError, "complete docket tokens"):
+            Site.publisher_docket_family("2024-219-CB, unidentified")
+
     def test_state_sweep_discovers_exactly_one_michigan_business_catalogue(self):
         module = Site.__module__
         self.assertEqual(
@@ -156,6 +174,27 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
                     source.identify_publisher_document(changed, text)
             with self.assertRaisesRegex(InvalidDocumentError, "court"):
                 source.identify_publisher_document(record, text.replace("OAKLAND", "WAYNE"))
+
+    async def test_checkpoint_needs_exact_day_and_every_listed_docket(self):
+        raw = item(1, docket="26-000173-CB and 26-000347_CB")
+        raw["url"] = "/4aabbc/siteassets/business-court-opinions/c06-2026-000173-cb.pdf"
+        row = catalogue_row(raw)
+        url = row["url"]
+        native_docket = "2026-173-CB, 26-000347-CB"
+        async with Site() as source:
+            await source.bind_circuit(6, [row])
+            self.assertTrue(source.publisher_checkpoint_matches(url, native_docket, row["catalogue_date"]))
+            for u, docket, day in (
+                (url, native_docket, date(2026, 12, 1)),
+                (url, "26-000173-CB", row["catalogue_date"]),
+                (url, native_docket + ", 26-209912-CB", row["catalogue_date"]),
+                (url + "?fake=1", native_docket, row["catalogue_date"]),
+            ):
+                with self.subTest(docket=docket, day=day):
+                    self.assertFalse(source.publisher_checkpoint_matches(u, docket, day))
+            conflict = dict(row, docket="26-000187-CB")
+            await source.bind_circuit(6, [conflict])
+            self.assertFalse(source.publisher_checkpoint_matches(url, native_docket, row["catalogue_date"]))
 
     async def test_preserves_separate_same_day_originals_and_untagged_rows(self):
         first = page(1, [item(1), item(2)])
