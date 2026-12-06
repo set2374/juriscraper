@@ -27,7 +27,7 @@ def page(number, items, *, total=3, per_page=2):
         "totalResults": total,
         "totalPages": pages,
         "pageSize": per_page,
-        "hasMoreResults": number < pages,
+        "hasMoreResults": False,
         "resultCount": len(items),
         "searchItems": items,
         "selectedSortOption": "Newest",

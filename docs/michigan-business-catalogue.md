@@ -14,3 +14,5 @@ Root-Cause Review:
 - Fix strategy: Enumerate the unfiltered catalogue, verify page identity, cardinality and ordering, retain source data for qualification, and detect changes while paging.
 - Regression test: The `tests/local/test_michigan_business_catalogue.py` regression tests cover uncategorized rows, page drift, malformed responses, distinct same-day originals and unsafe paths. Run them on EX131 and replay captured public catalogue pages there.
 - Blast radius: External source fork adapter only. New scheduling and circuit assignment require separate activation evidence. Provider and native-vector state are outside the discovery path.
+
+The live JSON returns `hasMoreResults: false` even on page 1 of 578. The public results component uses `totalPages` and `currentPage` for pagination. Validate those fields with the page size, row count, and statewide total.

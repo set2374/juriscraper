@@ -96,12 +96,13 @@ class Site(PublisherOriginalSite):
         inventory = total, size, pages
         if expected is not None and inventory != expected:
             raise ValueError("Michigan catalogue changed during enumeration")
+        # The public results screen paginates with totalPages. The option
+        # hasMoreResults can be false on every page of a nonempty result.
         items = payload.get("searchItems")
         count = min(size, total - (number - 1) * size)
         if (
             payload.get("currentPage") != number
             or payload.get("selectedSortOption") != "Newest"
-            or payload.get("hasMoreResults") is not (number < pages)
             or payload.get("resultCount") != count
             or not isinstance(items, list)
             or len(items) != count
