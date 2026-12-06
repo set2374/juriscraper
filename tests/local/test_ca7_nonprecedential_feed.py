@@ -1,7 +1,10 @@
 from datetime import date
+from html import escape
 from types import SimpleNamespace
 import unittest
 from xml.etree.ElementTree import Element, SubElement, tostring
+
+from lxml import html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.federal_appellate import ca7, ca7_u
@@ -24,6 +27,17 @@ def rss(*entries):
         SubElement(item, "description").text = f"Disposition in case# {docket} A v B (cv) {{PerCuriam}}"
         SubElement(item, "pubDate").text = published
     return tostring(root)
+
+
+def results_table(*rows, reported_count=None):
+    table_rows = "".join(
+        f'<tr><td>{docket}</td><td>A v B</td><td>civil</td><td>{filed}</td>'
+        f'<td><a href="{escape(url)}">{label}</a></td><td>PerCuriam</td></tr>'
+        for docket, filed, url, label in rows
+    )
+    count = len(rows) if reported_count is None else reported_count
+    return html.fromstring(f'<div><table id="results"><tbody>{table_rows}</tbody></table>'
+                           f'<font>({count} documents found)</font></div>')
 
 
 PUBLISHED = "Thu, 03 Dec 2026 14:00:00 CST"
@@ -111,3 +125,43 @@ class SeventhCircuitDispositionTests(unittest.TestCase):
                 site.require_publisher_response(SimpleNamespace(status_code=code, headers={}))
         with self.assertRaisesRegex(ValueError, "publisher declined"):
             site.require_publisher_response(SimpleNamespace(status_code=200, headers={"retry-after": "60"}))
+
+    def test_date_windows_reuse_native_inclusive_intervals(self):
+        site = ca7_u.Site(backscrape_start="2026/10/26", backscrape_end="2026/11/03")
+        self.assertEqual(site.back_scrape_iterable, [
+            (date(2026, 10, 26), date(2026, 11, 1)),
+            (date(2026, 11, 2), date(2026, 11, 3)),
+        ])
+        with self.assertRaisesRegex(ValueError, "both dates"):
+            ca7_u.Site(backscrape_start="2026/10/26")
+
+    def test_archive_filters_publication_kind_after_reconciling_the_whole_page(self):
+        site = ca7_u.Site()
+        site.html = results_table(
+            ("26-1001", "12/03/2026", link(), "Nonprecedential Disposition"),
+            ("26-1001", "12/03/2026", link(kind="fnOp", sequence=2), "Final Opinion"),
+            ("26-1001", "12/03/2026", link(kind="rdCo", sequence=3), "Rehearing Denial Order Correcting Opinion"),
+        )
+        site._parse_archive_rows(date(2026, 12, 3), date(2026, 12, 3))
+        self.assertEqual([(r["url"], r["status"]) for r in site.cases], [(link(), "Unpublished")])
+
+    def test_archive_rejects_bad_counts_and_out_of_window_rows(self):
+        site = ca7_u.Site()
+        valid = ("26-1001", "12/03/2026", link(), "Nonprecedential Disposition")
+        site.html = results_table(valid, reported_count=2)
+        with self.assertRaisesRegex(ValueError, "result count"):
+            site._parse_archive_rows(date(2026, 12, 3), date(2026, 12, 3))
+        site.html = results_table(valid)
+        with self.assertRaisesRegex(ValueError, "out-of-window"):
+            site._parse_archive_rows(date(2026, 12, 2), date(2026, 12, 2))
+        site.html = results_table(valid, valid)
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            site._parse_archive_rows(date(2026, 12, 3), date(2026, 12, 3))
+
+    def test_archive_accepts_the_publishers_empty_page(self):
+        site = ca7_u.Site()
+        for count in ("", 0):
+            with self.subTest(count=count):
+                site.html = results_table(reported_count=count)
+                site._parse_archive_rows(date(2026, 12, 3), date(2026, 12, 3))
+                self.assertEqual(site.cases, [])

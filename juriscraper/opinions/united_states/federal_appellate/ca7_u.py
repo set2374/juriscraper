@@ -2,8 +2,8 @@
 # Court Short Name: 7th Cir.
 
 import re
-from datetime import date
-from urllib.parse import parse_qs, urlsplit
+from datetime import date, datetime
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import feedparser
 
@@ -16,7 +16,7 @@ ENDPOINT = "/cgi-bin/OpinionsWeb/processWebInputExternal.pl"
 DOCUMENT = re.compile(
     r"Y(?P<year>[0-9]{4})/D(?P<month>[0-9]{2})-(?P<day>[0-9]{2})"
     r"/C:(?P<docket>[0-9]{2}-[0-9]{4}):J:[^:\s]+:(?:aut|con|dis)"
-    r":T:(?P<kind>fnOp|npDp):N:[0-9]+:S:[0-9]+"
+    r":T:(?P<kind>fnOp|npDp|rdCo):N:[0-9]+:S:[0-9]+"
 )
 ENVELOPE = re.compile(
     rb"Cas:(?P<docket>[0-9]{2}-[0-9]{4}):Typ:[a-z]+"
@@ -52,6 +52,17 @@ class Site(PublisherOriginalSite):
     )
     # Docket and author-role listings can point to identical originals.
     checkpoint_published_originals = False
+    days_interval = 7
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        start, end = kwargs.get("backscrape_start"), kwargs.get("backscrape_end")
+        if start is not None or end is not None:
+            if not start or not end:
+                raise ValueError("Seventh Circuit archive queries require both dates")
+            self.make_backscrape_iterable(kwargs)
+            if not self.back_scrape_iterable:
+                raise ValueError("Seventh Circuit archive dates are out of order")
 
     def _process_html(self):
         feed = feedparser.parse(self.request["response"].content)
@@ -60,7 +71,7 @@ class Site(PublisherOriginalSite):
         urls = set()
         for item in feed.entries:
             docket, filed, kind = publication_identity(item["link"])
-            if kind == "fnOp":
+            if kind != "npDp":
                 continue
             if item["link"] in urls or not item.get("published_parsed"):
                 raise ValueError("Seventh Circuit feed repeats a link or lacks a publication date")
@@ -70,6 +81,55 @@ class Site(PublisherOriginalSite):
                 raise ValueError("Seventh Circuit RSS metadata disagrees with the document link")
             urls.add(item["link"])
             self.cases.append({**case, "date": filed, "status": "Unpublished"})
+
+    async def _download_backwards(self, dates):
+        start, end = dates
+        params = {
+            "Time": "any", "startDate": start.isoformat(), "endDate": end.isoformat(),
+            "Author": "any", "Case": "any", "OpsOnly": "no", "Submit": "Submit",
+        }
+        self.url = f"{ORIGIN}{ENDPOINT}?{urlencode(params)}"
+        self.html = await self._download()
+        self._parse_archive_rows(start, end)
+
+    def _parse_archive_rows(self, start, end):
+        tables = self.html.xpath("//table[@id='results']/tbody")
+        if len(tables) != 1:
+            raise ValueError("Seventh Circuit archive results table is missing")
+        table, = tables
+        rows = table.xpath("./tr")
+        totals = table.getparent().xpath("./following-sibling::font[1]")
+        count = re.fullmatch(r"\(\s*([0-9]*)\s+documents found\s*\)", totals[0].text_content().strip()) if totals else None
+        if count is None or int(count[1] or 0) != len(rows):
+            raise ValueError("Seventh Circuit archive result count does not match its rows")
+
+        urls = set()
+        for row in rows:
+            cells = row.xpath("./td")
+            if len(cells) != 6:
+                raise ValueError("Seventh Circuit archive has an incomplete row")
+            docket, name, _, stamp, label, judge = (" ".join(cell.text_content().split()) for cell in cells)
+            links = cells[4].xpath("./a/@href")
+            if len(links) != 1:
+                raise ValueError("Seventh Circuit archive row has an ambiguous document link")
+            url = urljoin(self.url, links[0])
+            listed_docket, filed, kind = publication_identity(url)
+            if docket != listed_docket or datetime.strptime(stamp, "%m/%d/%Y").date() != filed:
+                raise ValueError("Seventh Circuit archive row disagrees with the document link")
+            if not start <= filed <= end or url in urls:
+                raise ValueError("Seventh Circuit archive returned a repeated or out-of-window row")
+            urls.add(url)
+            if kind != "npDp":
+                continue
+            if label != "Nonprecedential Disposition" or not name:
+                raise ValueError("Seventh Circuit archive disposition metadata is incomplete")
+            per_curiam = "curiam" in judge.lower()
+            author = "" if per_curiam else judge
+            self.cases.append({
+                "url": url, "docket": docket, "date": filed, "name": name,
+                "status": "Unpublished", "judge": author, "author": author,
+                "per_curiam": per_curiam,
+            })
 
     def archive_contains_url(self, url):
         try:
