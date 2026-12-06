@@ -5,6 +5,8 @@ import httpx
 from lxml import html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.importer import build_module_list
+from juriscraper.opinions.united_states.state import __all__ as scheduled_state_sources
 from juriscraper.opinions.united_states.state import pactcomplcarbon as carbon
 
 LISTED = date(2026, 12, 4)
@@ -13,6 +15,10 @@ HEADER = "IN THE COURT OF COMMON PLEAS OF CARBON COUNTY, PENNSYLVANIA\n"
 
 
 class CarbonDocumentIdentityTests(TestCase):
+    def test_native_state_inventory_discovers_the_source(self):
+        self.assertIn("pactcomplcarbon", scheduled_state_sources)
+        self.assertEqual(build_module_list(carbon.__name__), [carbon.__name__])
+
     def test_caption_dockets_and_signed_date_come_from_original(self):
         original = HEADER + "No. 25-CV-0010\nNo. 25-CV-0011\nMEMORANDUM OPINION\nNanovic, P. J. - December 3, 2026\nNo. 99-1234 is cited.\n"
         actual = carbon.document_identifiers(original, LISTED, JUDGE)
