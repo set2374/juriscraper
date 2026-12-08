@@ -51,6 +51,7 @@ class LycomingOriginalTests(TestCase):
             "COURT OF COMMON PLEAS, LYCOMING COUNTY, PENNSYLVANIA\n",
             "IN THE COURT OF COMMON PLEAS FOR LYCOMING COUNTY, PENNSYLVANIA\n",
             "IN THE COURT OF COMMON PLEAS OF LYCOMING COUNTY,\n    PENNSYLVANIA\n",
+            "IN THE COURT OF COMMON PLEAS OF\n    LYCOMING COUNTY,PENNSYLVANIA\n",
         ):
             with self.subTest(heading=heading):
                 self.assertEqual(lycoming.document_identifiers(heading + document, FILED, JUDGE),

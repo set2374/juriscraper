@@ -9,7 +9,8 @@ from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 COURT_HEADER = re.compile(
     r"^[ \t]*(?:IN\s+THE\s+)?COURT\s+OF\s+COMMON\s+PLEAS"
-    r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*)LYCOMING\s+COUNTY[ \t]*,?\s+PENNSYLVANIA[ \t]*\.?[ \t]*$",
+    r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*)LYCOMING\s+COUNTY"
+    r"(?:[ \t]*,\s*|\s+)PENNSYLVANIA[ \t]*\.?[ \t]*$",
     re.I | re.M,
 )
 STATE_CRIMINAL = r"CP[ \t-]+\d{2}[ \t-]+CR[ \t-]+\d{1,7}[ \t-]+20\d{2}"
