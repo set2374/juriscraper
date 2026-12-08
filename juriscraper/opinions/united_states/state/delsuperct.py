@@ -155,6 +155,15 @@ def original_matches(text, docket, filed):
     )
 
 
+def has_extra_listed_digit(listed, decision):
+    """Recognize an exact extra-digit typo in a reviewed criminal register entry."""
+    return (
+        re.fullmatch(r"[0-9]{11}", listed)
+        and re.fullmatch(r"[0-9]{10}", decision)
+        and any(listed[:offset] + listed[offset + 1:] == decision for offset in range(len(listed)))
+    )
+
+
 def read_catalogue_corrections():
     """Read exact, reviewed corrections to the publisher's catalogue metadata."""
     path = os.environ.get("LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS")
@@ -182,9 +191,13 @@ def read_catalogue_corrections():
                 or not isinstance(correction["caption"], str) or not correction["caption"].strip()
             ):
                 raise ValueError("Invalid Delaware correction identity")
+            decision_docket = normalize(correction["decision"]["docket"])
             for key in ("listed", "decision"):
                 identity = correction[key]
-                if not CASE_NUMBER.search(normalize(identity["docket"])):
+                docket = normalize(identity["docket"])
+                if not CASE_NUMBER.search(docket) and not (
+                    key == "listed" and has_extra_listed_digit(docket, decision_docket)
+                ):
                     raise ValueError("Invalid Delaware correction docket")
                 if date.fromisoformat(identity["date"]).isoformat() != identity["date"]:
                     raise ValueError("Invalid Delaware correction date")

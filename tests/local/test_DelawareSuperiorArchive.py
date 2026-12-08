@@ -295,3 +295,29 @@ class CatalogueCorrectionTest(IsolatedAsyncioTestCase):
                 path.write_text(json.dumps(packet))
                 with self.assertRaises(InvalidDocumentError):
                     read_catalogue_corrections()
+
+    async def test_reviewed_extra_digit_is_valid_only_on_the_exact_listed_side(self):
+        site, case = await self.correction_site()
+        correction = site.catalogue_corrections[URL]
+        listed = "20010012555"
+        decision = "2010012555"
+        correction["listed"]["docket"] = listed
+        correction["decision"]["docket"] = decision
+        case["docket"] = listed
+        packet = {"schema_version": 1, "corrections": site.catalogue_corrections}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "corrections.json"
+            path.write_text(json.dumps(packet))
+            details = SimpleNamespace(st_uid=0, st_mode=S_IFREG | 0o444, st_size=path.stat().st_size)
+            with (patch.dict("os.environ", {"LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS": str(path)}),
+                  patch("juriscraper.opinions.united_states.state.delsuperct.os.fstat", return_value=details)):
+                self.assertEqual(read_catalogue_corrections(), site.catalogue_corrections)
+                self.assertEqual((await site.qualify_catalogue_case(case))["docket"], decision)
+                with self.assertRaisesRegex(InvalidDocumentError, "no longer matches"):
+                    await site.qualify_catalogue_case({**case, "docket": "20010012556"})
+                for malformed, corrected in (("20010012556", decision), (decision, listed)):
+                    correction["listed"]["docket"] = malformed
+                    correction["decision"]["docket"] = corrected
+                    path.write_text(json.dumps(packet))
+                    with self.assertRaisesRegex(InvalidDocumentError, "corrections"):
+                        read_catalogue_corrections()
