@@ -147,6 +147,18 @@ class OriginalIdentityTest(TestCase):
             with self.subTest(docket=docket):
                 self.assertTrue(original_matches(ORIGINAL.replace(DOCKET, docket), docket, FILED))
 
+    def test_involuntary_commitment_docket_must_match_in_full(self):
+        docket = "25I-01234 CEB"
+        body = ORIGINAL.replace(DOCKET, docket)
+        self.assertTrue(original_matches(body, docket, FILED))
+        self.assertFalse(original_matches(body, "25I-01235 CEB", FILED))
+        self.assertFalse(original_matches(body.replace(docket, "25I-012340 CEB"), docket, FILED))
+        self.assertFalse(original_matches("SEALED VERSION\n" + body, docket, FILED))
+        self.assertEqual(
+            Site.publisher_docket_family(docket),
+            r"(^|[^[:alnum:]/])(25I\-01234)([^[:alnum:]/]|$)",
+        )
+
     def test_criminal_suffixes_are_not_interchangeable(self):
         first = "2002007001A"
         combined = f"{first}/B"

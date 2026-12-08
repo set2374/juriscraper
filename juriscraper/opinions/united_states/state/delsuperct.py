@@ -30,7 +30,8 @@ ALTERNATE_COURT_HEADING = re.compile(
 )
 CASE_NUMBER = re.compile(
     r"(?<![A-Z0-9/])(?:[A-Z]?[0-9]{2}[A-Z]-[0-9]{2}-[0-9]{3}|"
-    r"[A-Z][0-9]{2}J-[0-9]{5}|[0-9]{8}DI|[A-Z]?[0-9]{10}(?:[A-Z](?:/[A-Z])?)?)(?![A-Z0-9/])"
+    r"(?:[A-Z][0-9]{2}J|[0-9]{2}I)-[0-9]{5}|[0-9]{8}DI|"
+    r"[A-Z]?[0-9]{10}(?:[A-Z](?:/[A-Z])?)?)(?![A-Z0-9/])"
 )
 RESTRICTED = re.compile(
     r"^\s*(?:FILED UNDER SEAL|SEALED COPY|SEALED VERSION|CONFIDENTIAL VERSION|"
