@@ -45,6 +45,46 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CV-24-00724", FILED))
 
+    def test_civil_caption_qualifies_printed_short_year_and_preserves_serial(self):
+        text = (
+            HEADER + "Plaintiff                  : No. 21-00,967\n"
+            "v.                          : CIVIL ACTION - LAW\n"
+            "Defendant                   : No. 21-01065\n"
+            "OPINION\n" + ORDER
+        )
+        self.assertEqual(
+            lycoming.document_identifiers(text, FILED, JUDGE),
+            ("CV-21-00967, CV-21-01065", FILED),
+        )
+        with self.assertRaisesRegex(InvalidDocumentError, "bounded docket identity"):
+            lycoming.document_identifiers(text.replace("CIVIL ACTION - LAW", "PLEADING"), FILED, JUDGE)
+        equivalent = text.replace("By the Court", "Granted under docket no. 2021-00967.\nBy the Court")
+        self.assertEqual(
+            lycoming.document_identifiers(equivalent, FILED, JUDGE),
+            ("CV-21-00967, CV-21-01065", FILED),
+        )
+        conflict = text.replace("By the Court", "Dismissed under docket no. 21-07701.\nBy the Court")
+        with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+            lycoming.document_identifiers(conflict, FILED, JUDGE)
+
+    def test_civil_caption_keeps_an_existing_explicit_docket_for_the_same_identity(self):
+        text = (
+            HEADER + "Plaintiff : No. 2021-00967\n"
+            "v.        : CIVIL ACTION — LAW\n"
+            "Defendant : No. 21-00,967\n"
+            "OPINION\n" + ORDER
+        )
+        self.assertEqual(lycoming.document_identifiers(text, FILED, JUDGE), ("2021-00967", FILED))
+
+    def test_short_civil_docket_family_keeps_the_numeric_boundaries(self):
+        pattern = lycoming.Site.publisher_docket_family("CV-21-00967").replace("[[:space:]", "[\\s")
+        for variant in ("CV-21-00967", "CV-2021-967", "2021-00967", "21-967"):
+            with self.subTest(variant=variant):
+                self.assertRegex(variant, pattern)
+        for variant in ("2020-00967", "21-1967", "21-9671", "SA-21-967", "21-967-2", "21967"):
+            with self.subTest(variant=variant):
+                self.assertNotRegex(variant, pattern)
+
     def test_issuing_court_accepts_observed_archive_caption_layouts(self):
         document = "Case: No. CV 24-00,724\nOPINION\n" + ORDER
         for heading in (

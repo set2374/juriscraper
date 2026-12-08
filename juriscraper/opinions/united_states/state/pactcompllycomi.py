@@ -22,6 +22,19 @@ DOCKET_FIELD = re.compile(
     rf"|^[ \t]*(?:(?:v(?:s)?\.[ \t]*|[^\n:]+[ \t]{{3,}}):)?[ \t:|]*({NUMBER})[ \t:|]*$",
     re.I | re.M,
 )
+CIVIL_CAPTION = re.compile(
+    r"(?:^[ \t]*|[:|][ \t]*|[ \t]{3,})CIVIL[ \t]+ACTION"
+    r"(?:[ \t-]+LAW)?[ \t:|]*$",
+    re.I | re.M,
+)
+SHORT_CIVIL_NUMBER = r"([0-9]{2})[ \t]*-[ \t]*([0-9]{1,3},[0-9]{3}|[0-9]{2,6})(?![\w,-])"
+SHORT_CIVIL_FIELD = re.compile(rf"\bNos?[ \t]*\.*[ \t]*:?[ \t]*{SHORT_CIVIL_NUMBER}", re.I)
+SHORT_CIVIL_DISPOSITION = re.compile(
+    rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?"
+    rf"(?:[ \t]*:\s*|\s+){SHORT_CIVIL_NUMBER}",
+    re.I,
+)
+CIVIL_KEY = re.compile(r"(?:CV-)?(?:19|20)?([0-9]{2})-([0-9]{1,6})")
 ORDER_HEADING = re.compile(
     r"^[ \t:]*(?:AMENDED |SUPPLEMENTAL )?(?:MEMORANDUM[ \t]+)?"
     r"(?:OPINION|ORDER|FINDINGS OF FACT)\b",
@@ -77,6 +90,22 @@ def document_identifiers(text, listed, judge):
     numbers = {}
     for marked, unmarked in DOCKET_FIELD.findall(caption):
         numbers.setdefault(canonical_docket(marked or unmarked), None)
+    short_civil = SHORT_CIVIL_FIELD.findall(caption) if CIVIL_CAPTION.search(caption) else ()
+    if short_civil:
+        if any(number.startswith(("CP-", "CR-", "SA-")) for number in numbers):
+            raise InvalidDocumentError("Lycoming caption mixes civil and criminal docket identities")
+        existing_civil = {
+            (match[1], int(match[2])) for number in numbers
+            if (match := CIVIL_KEY.fullmatch(number))
+        }
+        for year, raw_serial in short_civil:
+            serial = raw_serial.replace(",", "")
+            identity = (year, int(serial))
+            if identity[1] == 0:
+                raise InvalidDocumentError("Lycoming caption has an invalid civil docket serial")
+            if identity not in existing_civil:
+                numbers[f"CV-{year}-{serial}"] = None
+                existing_civil.add(identity)
     if not 1 <= len(numbers) <= 8:
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")
     if any(number.startswith("CP-") and not number.startswith("CP-41-") for number in numbers):
@@ -116,8 +145,20 @@ def document_identifiers(text, listed, judge):
     disposition = text[disposition_start:disposition_end]
     for reference in DISPOSITION_DOCKETS.findall(disposition):
         order_dockets = {canonical_docket(number) for number in DOCKET_NUMBER.findall(reference)}
-        if not order_dockets <= numbers.keys():
+        unmatched = order_dockets - numbers.keys()
+        if short_civil:
+            unmatched = {
+                number for number in unmatched
+                if not (match := CIVIL_KEY.fullmatch(number))
+                or (match[1], int(match[2])) not in existing_civil
+            }
+        if unmatched:
             raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
+    if short_civil and any(
+        (year, int(serial.replace(",", ""))) not in existing_civil
+        for year, serial in SHORT_CIVIL_DISPOSITION.findall(disposition)
+    ):
+        raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     criminal_keys = {
         (int(match[1]), match[2])
         for number in numbers
@@ -206,6 +247,21 @@ class Site(PublisherOriginalSite):
                 raise ValueError("Lycoming register exceeded its bounded recent window")
         finally:
             self.url = initial_url
+
+    @staticmethod
+    def publisher_docket_family(docket):
+        exact = PublisherOriginalSite.publisher_docket_family(docket)
+        alternatives = []
+        for part in docket.split(", "):
+            match = re.fullmatch(r"CV-([0-9]{2})-([0-9]{1,6})", part)
+            if match:
+                year, serial = match.groups()
+                alternatives.append(
+                    rf"(?:CV[[:space:]-]*)?(?:19|20)?{year}[[:space:]-]+0*{int(serial)}"
+                )
+        if not alternatives:
+            return exact
+        return rf"(?:{exact}|(^|,[[:space:]]*)({'|'.join(alternatives)})([[:space:]]*,|$))"
 
     @staticmethod
     def identify_publisher_document(item, text):
