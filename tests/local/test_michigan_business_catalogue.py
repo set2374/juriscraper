@@ -299,6 +299,45 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "unresolved page ties"):
             await self.collect(first, last, *reverse)
 
+    async def test_court_facets_recover_a_row_missing_in_both_sort_orders(self):
+        oakland = "Oakland County - C06"
+        kent = "Kent County - C17"
+        kent_row = item(3)
+        kent_row["url"] = kent_row["url"].replace("/c06-", "/c17-")
+
+        def with_facet(payload, selected=()):
+            return dict(payload, facets=[{
+                "queryStringKey": "court", "facets": [kent, oakland],
+                "selectedFacets": list(selected),
+            }])
+
+        first = with_facet(page(1, [item(1), item(2)]))
+        last = page(2, [item(2)])
+        reverse = (
+            page(1, [item(2), item(2)], sort="Oldest"),
+            page(2, [item(1)], sort="Oldest"),
+        )
+        oakland_only = with_facet(page(1, [item(1), item(2)], total=2), [oakland])
+        kent_only = with_facet(page(1, [kent_row], total=1), [kent])
+        recovered = await self.collect(first, last, *reverse, oakland_only, kent_only, first, last)
+        self.assertEqual({row["circuit"] for row in recovered}, {6, 17})
+        self.assertEqual(len({row["url"] for row in recovered}), 3)
+
+    async def test_court_facet_boundaries_and_filter_application(self):
+        label = "Oakland County - C06"
+        async with Site() as source:
+            source.read_page = AsyncMock(side_effect=(
+                dict(page(1, [item(1, filed="2026-12-03T05:00:00+00:00"), item(2)]),
+                     facets=[{"queryStringKey": "court", "selectedFacets": [label]}]),
+                dict(page(2, [item(3)]), facets=[
+                    {"queryStringKey": "court", "selectedFacets": [label]}
+                ]),
+            ))
+            self.assertEqual(await source.read_court_day(label, date(2026, 12, 2)), [item(2), item(3)])
+            source.read_page = AsyncMock(return_value=page(1, [item(1)], total=1))
+            with self.assertRaisesRegex(ValueError, "did not apply its court facet"):
+                await source.read_court_day(label, date(2026, 12, 2))
+
     async def test_repeated_url_with_a_distinct_source_record_stays_distinct(self):
         same_url_other_docket = dict(item(1), caseNumber="2026-220748-CB")
         first = page(1, [item(1), same_url_other_docket])

@@ -181,8 +181,11 @@ class Site(PublisherOriginalSite):
     def archive_contains_url(self, url):
         return isinstance(url, str) and url.startswith(ORIGIN + "/") and document_url(url[len(ORIGIN):]) == url
 
-    async def read_page(self, number, *, sort="Newest"):
-        self.url = f"{ENDPOINT}?{urlencode({'page': number, 'sortOrder': sort})}"
+    async def read_page(self, number, *, sort="Newest", court=None):
+        query = {"page": number, "sortOrder": sort}
+        if court is not None:
+            query["court"] = court
+        self.url = f"{ENDPOINT}?{urlencode(query)}"
         await asyncio.sleep(max(0, self.next_request - monotonic()))
         return await self._download()
 
@@ -214,7 +217,62 @@ class Site(PublisherOriginalSite):
             raise ValueError("Michigan catalogue did not return the complete requested page")
         return inventory, items
 
-    async def reconcile_date_ties(self, rows, inventory):
+    @staticmethod
+    def court_facet(payload):
+        return next(
+            (facet for facet in payload.get("facets", ())
+             if facet.get("queryStringKey") == "court"),
+            {},
+        )
+
+    async def read_court_day(self, court, day):
+        """Read only the pages that bound a day in one published court facet."""
+        pages = {}
+        inventory = None
+
+        async def dates_on_page(number):
+            nonlocal inventory
+            if number not in pages:
+                payload = await self.read_page(number, court=court)
+                if self.court_facet(payload).get("selectedFacets") != [court]:
+                    raise ValueError("Michigan catalogue did not apply its court facet")
+                inventory, items = self.validate_page(payload, number, inventory)
+                dated = [(filed, row) for row in items
+                         if (filed := listed_date(row.get("pleadingOrderDate"))) is not None]
+                dates = [filed for filed, _ in dated]
+                if dates != sorted(dates, reverse=True):
+                    raise ValueError("Michigan court facet returned an out-of-order page")
+                pages[number] = dated
+            return pages[number]
+
+        await dates_on_page(1)
+        _, _, total_pages = inventory
+        left, right = 1, total_pages
+        while left <= right:
+            number = (left + right) // 2
+            dated = await dates_on_page(number)
+            if not dated or day > dated[0][0]:
+                right = number - 1
+            elif day < dated[-1][0]:
+                left = number + 1
+            else:
+                break
+        else:
+            return []
+
+        selected = [row for filed, row in dated if filed == day]
+        for step, edge in ((-1, 0), (1, -1)):
+            edge_dates = dated
+            neighbour = number + step
+            while 1 <= neighbour <= total_pages and edge_dates[edge][0] == day:
+                edge_dates = await dates_on_page(neighbour)
+                if not edge_dates:
+                    break
+                selected.extend(row for filed, row in edge_dates if filed == day)
+                neighbour += step
+        return selected
+
+    async def reconcile_date_ties(self, rows, inventory, court_facets=()):
         """Recover date ties split across page boundaries using the reverse sort.
 
         The API sorts by date alone. A tied record can appear at both sides of
@@ -261,6 +319,18 @@ class Site(PublisherOriginalSite):
         reconciled = list(rows)
         for day, recovered in duplicates.items():
             positions = by_date[day]
+            if len(recovered) < len(positions):
+                circuits = {filename_identity(row.get("url"))[0] for row in recovered.values()}
+
+                def facet_order(label):
+                    code = re.search(r"\bC0?([0-9]{1,2})\s*$", label)
+                    return (code is None or int(code[1]) not in circuits, label)
+
+                for court in sorted(set(court_facets), key=facet_order):
+                    for row in await self.read_court_day(court, day):
+                        recovered[identity(row)] = row
+                    if len(recovered) >= len(positions):
+                        break
             if len(recovered) != len(positions):
                 raise ValueError(f"Michigan catalogue date {day} has unresolved page ties")
             for (index, _), replacement in zip(positions, recovered.values(), strict=True):
@@ -268,7 +338,8 @@ class Site(PublisherOriginalSite):
         return reconciled
 
     async def collect(self):
-        inventory, first = self.validate_page(await self.read_page(1), 1)
+        first_payload = await self.read_page(1)
+        inventory, first = self.validate_page(first_payload, 1)
         total, _, pages = inventory
         raw = list(first)
         last = first
@@ -276,7 +347,8 @@ class Site(PublisherOriginalSite):
             _, last = self.validate_page(await self.read_page(number), number, inventory)
             raw.extend(last)
 
-        raw = await self.reconcile_date_ties(raw, inventory)
+        court_facets = self.court_facet(first_payload).get("facets", ())
+        raw = await self.reconcile_date_ties(raw, inventory, court_facets)
         boundaries = [(1, first)]
         if pages > 1:
             boundaries.append((pages, last))
