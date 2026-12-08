@@ -6,6 +6,8 @@ from time import monotonic
 from urllib.parse import unquote, urlsplit
 from urllib.robotparser import RobotFileParser
 
+from httpx import Headers
+
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
@@ -100,9 +102,12 @@ class PublisherOriginalSite(OpinionSiteLinear):
         ):
             raise InvalidDocumentError(f"{self.archive_name} original is outside the permitted archive")
         await asyncio.sleep(max(0, self.next_request - monotonic()))
+        # The catalogue can negotiate a different format from its linked original.
+        headers = Headers(self.request["headers"])
+        headers["Accept"] = "application/pdf"
         try:
             async with self.request["session"].stream(
-                "GET", download_url, headers=self.request["headers"], timeout=40,
+                "GET", download_url, headers=headers, timeout=40,
             ) as response:
                 self.require_publisher_response(response)
                 if response.status_code in (404, 410):

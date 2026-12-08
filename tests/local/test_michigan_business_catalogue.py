@@ -3,6 +3,8 @@ import re
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock
 
+from httpx import MockTransport, Response
+
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.importer import build_module_list
 from juriscraper.opinions.united_states.state.michigan_business_catalogue import (
@@ -111,6 +113,42 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
         async with Site() as source:
             source.read_page = AsyncMock(side_effect=pages)
             return await source.collect()
+
+    async def test_original_negotiates_pdf_without_changing_catalogue_headers(self):
+        listing = item(1)
+        original = catalogue_row(listing)["url"]
+        snapshot = page(1, [listing], total=1)
+        pdf = b"%PDF-1.7\npublic court order fixture"
+        replies = iter([
+            Response(200, content=pdf, headers={"Content-Type": "application/pdf"}),
+            Response(200, json={"message": "unexpected JSON"}),
+            Response(403),
+            Response(200, content=pdf, headers={
+                "Content-Type": "application/pdf", "X-Robots-Tag": "noindex",
+            }),
+        ])
+
+        def respond(request):
+            if request.url.path == "/robots.txt":
+                return Response(200, text="User-agent: *\nDisallow:\n")
+            if str(request.url) == original:
+                if request.headers.get_list("accept") != ["application/pdf"]:
+                    return Response(200, json={"message": "PDF was not negotiated"})
+                return next(replies)
+            self.assertEqual(request.headers.get_list("accept"), ["application/json"])
+            return Response(200, json=snapshot)
+
+        async with Site(transport=MockTransport(respond)) as source:
+            source.request_delay = 0
+            self.assertEqual(await source.read_page(1), snapshot)
+            self.assertEqual(await source.download_content(original), pdf)
+            with self.assertRaisesRegex(ValueError, "unexpected document content"):
+                await source.download_content(original)
+            with self.assertRaisesRegex(ValueError, "publisher declined"):
+                await source.download_content(original)
+            with self.assertRaisesRegex(InvalidDocumentError, "restricts indexing"):
+                await source.download_content(original)
+            self.assertEqual(await source.read_page(1), snapshot)
 
     async def test_partitions_one_statewide_roster_and_retains_every_hold(self):
         first = catalogue_row(item(1, docket=None))
