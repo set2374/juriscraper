@@ -39,3 +39,24 @@ Root-Cause Review:
 - Fix strategy: Reuse the source posting date scope and native checkpoint contract, bind the filing date to the court's exact linked order, and leave scope-limited publication coverage visible in the census.
 - Regression test: The unit test in `tests/local/test_lehigh_trial_register.py` covers civil consolidation, exact filing dates, docket aliases, incompatible original evidence, and previously stored originals. EX131 exercises the public archive evidence in two text formats.
 - Blast radius: Only the Lehigh registration and discovery and qualification adapter change. The shared transport and existing courtesy and privacy handling are retained. Rollback disables the source and restores the preceding native overlay.
+
+## Distinguish order and filing dates and property impoundment
+
+Native-Code-First Review:
+
+- Need: Admit orders whose published filing date follows a matching signed order and distinguish a vehicle impoundment from a restricted record.
+- Search: Reviewed `juriscraper/opinions/united_states/state/pactcompllehigh.py`, the native linked-archive date bound and the exact EX131 extraction and checkpoint evidence for the seven holds.
+- Native option: Extend the existing docket, date and access checks in the Lehigh source. Reuse the native controller's three-day signing-to-filing bound.
+- Gap: The source compared signing and filing dates as one field and interpreted the single word impounded as a restriction even when the document plainly described a vehicle seized by police.
+- Decision: Extend the source date and access checks using the official publisher's labeled filing date, a bounded signed date, and a narrowly recognized property sentence.
+- Duplication check: No source, corpus reader, policy service, writing strategy or exception list is added.
+
+Root-Cause Review:
+
+- Symptom: The first EX131 Lehigh run held seven postings. Two opinions matched the docket but were held on order date or the word impounded.
+- Root cause: The source binding invariant collapsed the independent issuer date and public filing date. Its policy grammar failed to distinguish police conduct involving property from a court's restriction of records.
+- Evidence: Native document extraction confirmed an order date one day before its registry filing date and a vehicle impoundment sentence spanning a page break. Three other originals include explicit instructions sealing confidential reports.
+- Scope: The affected class is plainly stated vehicle impoundment, and exact Lehigh register filings following signature by up to three days. A future signature, a date further away, an unrelated docket, and record restrictions remain holds.
+- Fix strategy: Preserve the signed-order witness while keeping the register's explicitly labeled filing date. Ignore only ordinary vehicle impoundment syntax in the access check. Preserve native duplicate and same-day guards.
+- Regression test: The unit test covers a next-day filing, future and out-of-window dates, page-boundary vehicle impoundment, and record impoundment or sealing controls. EX131 replays the actual held documents.
+- Blast radius: Only Lehigh's native qualification module changes. Its publisher scope and enabled source identity remain unchanged. Rollback restores the earlier exact source path.

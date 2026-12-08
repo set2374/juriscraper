@@ -49,13 +49,26 @@ class TestLehighOriginals(unittest.TestCase):
                     judges="Johnson, J. Brian", case_dates=DAY)
         self.assertEqual(lehigh.document_identifiers(item, CIVIL), ("2025-C-0308, 2025-C-0646", DAY))
 
+    def test_register_filing_can_follow_the_dated_original_order(self):
+        item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=date(2026, 11, 7))
+        self.assertEqual(lehigh.document_identifiers(item, ORDER), ("CR-0040-2026", date(2026, 11, 7)))
+
+    def test_vehicle_impoundment_is_distinct_from_sealing_or_impounding_a_record(self):
+        item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=DAY)
+        narrative = "\nThe car driven by the defendant was later found by\n  33\n\fpolice and impounded.\n"
+        self.assertEqual(lehigh.document_identifiers(item, ORDER + narrative), ("CR-0040-2026", DAY))
+        for restricted in ("The companion record was impounded.", "The supporting report shall be sealed."):
+            with self.assertRaises(InvalidDocumentError):
+                lehigh.document_identifiers(item, ORDER + narrative + restricted)
+
     def test_original_binding_rejects_conflicts_and_protected_content(self):
         item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=DAY)
         for invalid in (
             ORDER.replace("LEHIGH", "YORK"),
             ORDER.replace("CR-0040", "CP-24-CR-0040"),
             ORDER.replace("CR-0040", "CR-0041"),
-            ORDER.replace("6th", "5th"),
+            ORDER.replace("6th", "7th"),
+            ORDER.replace("6th", "2nd"),
             ORDER.replace("November", "December"),
             ORDER.replace("Caffrey", "Steinberg"),
             ORDER.replace("the motion is GRANTED", "the underlying record is sealed"),

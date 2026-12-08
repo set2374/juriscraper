@@ -38,6 +38,16 @@ POLICY = re.compile(
     r"|expunged|limited\s+access|redacted)\b",
     re.I,
 )
+VEHICLE_IMPOUNDMENT = re.compile(
+    r"\b(?:the|a|an|his|her)\s+(?:vehicle|car|truck|van|automobile|suv)"
+    r"(?:\s+(?:driven|operated|owned)\s+by\s+[^.!?:;]{1,65}?)?"
+    r"\s+(?:was|were|had\s+been)\s+"
+    r"(?:(?:later|then|subsequently)\s+)?"
+    r"(?:(?:found|located|towed|seized)\s+by\s+(?:the\s+)?police\s+and\s+)?"
+    r"(impounded)\b",
+    re.I,
+)
+MAX_SIGNING_LEAD_DAYS = 3
 RESTRICTED_CAPTION = re.compile(
     r"\b(?:juvenile|custody|dependency|adoption|protection\s+from\s+abuse)\b",
     re.I,
@@ -78,7 +88,10 @@ def document_identifiers(item, text):
     if boundary is None:
         raise InvalidDocumentError("Lehigh original has an indeterminate caption boundary")
     caption = cover[:boundary.start()]
-    if POLICY.search(text) or RESTRICTED_CAPTION.search(caption):
+    policy_text = re.sub(r"(?m)^[ \t]*[0-9]{1,4}[ \t]*$", "", text)
+    # Impounded property in a case narrative differs from an impounded record.
+    policy_text = VEHICLE_IMPOUNDMENT.sub(lambda match: match[0][:-len(match[1])], policy_text)
+    if POLICY.search(policy_text) or RESTRICTED_CAPTION.search(caption):
         raise InvalidDocumentError("Lehigh original has an access review marker")
 
     printed = {}
@@ -115,8 +128,9 @@ def document_identifiers(item, text):
             raise InvalidDocumentError("Lehigh original contains an invalid order date") from error
         dates.append((stamp, day is not None))
     if not dates or any(
-        (printed_date.year, printed_date.month) != (filed.year, filed.month)
-        or (explicit_day and printed_date != filed)
+        not 0 <= (filed - printed_date).days <= MAX_SIGNING_LEAD_DAYS
+        if explicit_day
+        else (printed_date.year, printed_date.month) != (filed.year, filed.month)
         for printed_date, explicit_day in dates
     ):
         raise InvalidDocumentError("Lehigh register filing date conflicts with the original order")
