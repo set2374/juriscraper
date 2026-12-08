@@ -71,6 +71,11 @@ class OfficialRecentSite(PublisherOriginalSite):
         r"\d{2}/\d{2}/\d{4}"
     )
     should_have_results = True
+    checkpoint_published_originals = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.status = None
 
     @override
     def _process_html(self) -> None:
