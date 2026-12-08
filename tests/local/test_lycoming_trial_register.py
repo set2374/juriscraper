@@ -31,6 +31,29 @@ def listing(day, filename, *, category="Civil:"):
 
 
 class LycomingOriginalTests(TestCase):
+    def test_early_signed_order_recognizes_abbreviated_judicial_titles(self):
+        caption = HEADER + "Case: No. CV 24-00,724\nOPINION\n"
+        start = ORDER.split("Hon.", 1)[0]
+        for signature in (
+            "\n" + " " * 65 + "_" * 75 + "\n\nDate" + " " * 65 + JUDGE + ", J.\n",
+            f"                        {JUDGE}, P.J.\n",
+        ):
+            with self.subTest(signature=signature):
+                self.assertEqual(lycoming.document_identifiers(caption + start + signature, FILED, JUDGE),
+                                 ("CV-24-00724", FILED))
+
+    def test_abbreviated_title_requires_the_listed_judge_inside_the_signature_block(self):
+        caption = HEADER + "Case: No. CV 24-00,724\nOPINION\n"
+        start = ORDER.split("Hon.", 1)[0]
+        for signature in (
+            "Robert M. Tira, J.\n",
+            f"Quoted from {JUDGE}, J.\n",
+            f"cc: Counsel\n{JUDGE}, J.\n",
+            "\n" * 11 + f"{JUDGE}, J.\n",
+        ):
+            with self.subTest(signature=signature), self.assertRaisesRegex(InvalidDocumentError, "register judge"):
+                lycoming.document_identifiers(caption + start + signature, FILED, JUDGE)
+
     def test_module_is_discoverable(self):
         self.assertIn("pactcompllycomi", state_sources)
         self.assertEqual(build_module_list(lycoming.__name__), [lycoming.__name__])

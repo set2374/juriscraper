@@ -191,7 +191,17 @@ def document_identifiers(text, listed, judge):
     signature_start = signatures[-1].end()
     signer = re.split(r"(?im)^[ \t]*(?:cc|copy)\s*:", text[signature_start:signature_start + 190], maxsplit=1)[0]
     if not re.search(rf"\b{issuer}\b[ \t]*,?[ \t]+(?:(?:Senior|President)[ \t]+)?Judge\b", signer, re.I):
-        raise InvalidDocumentError("Lycoming register judge is not corroborated by the order")
+        # Earlier orders print the judge's full name and title in a separate
+        # signature column, sometimes opposite a blank Date field.
+        signature_lines = "\n".join(text[signature_start:].split("\n", 10)[:10])
+        signature_block = re.split(r"(?im)^[ \t]*(?:cc|copy)\s*:", signature_lines, maxsplit=1)[0]
+        full_name = r"[ \t]+".join(re.escape(part) for part in judge.split())
+        if not re.search(
+            rf"^[ \t]*(?:Date[ \t]{{2,}})?(?:Hon\.[ \t]+)?{full_name},[ \t]*(?:P\.[ \t]*)?J\.[ \t]*$",
+            signature_block,
+            re.I | re.M,
+        ):
+            raise InvalidDocumentError("Lycoming register judge is not corroborated by the order")
     return ", ".join(numbers), listed
 
 
