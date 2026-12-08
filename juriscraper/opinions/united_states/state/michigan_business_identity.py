@@ -30,9 +30,12 @@ DOCKET = re.compile(
 )
 DECISION_HEADING = re.compile(
     r"(?:^[ \t]*(?i:opinion|decision|order|judgment|ruling)\b|(?:[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
-    r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b)",
+    r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b|"
+    r"^[ \t]*(?i:findings of fact,?[ \t]+conclusions of law[ \t]+and[ \t]+verdict)\b)",
     re.M,
 )
+DRAFT_HEADING = re.compile(r"(?im)^[ \t]*(?:proposed|draft)\s+(?:order|opinion|judgment|findings)\b")
+DRAFT_LABEL = re.compile(r"(?im)^[ \t]*(?:proposed|draft)\s+(?:order|opinion|judgment|findings)[ \t]*$")
 DOCKET_LABEL = re.compile(
     r"\b(?:(?:case|file|docket|civil action)\s*(?:n[o0]s?\.?|number|#)"
     r"|county\s+no\.?|no\.)\s*[:.#]?\s*(?P<prefix>[A-Z]-)?\s*$",
@@ -137,7 +140,7 @@ def court_from_header(header):
     return circuit if circuit in CIRCUITS else None
 
 
-def has_publisher_date(front, tail_pages, when):
+def has_publisher_date(front, tail_pages, when, county):
     month = when.strftime("%B")
     abbreviated = when.strftime("%b")
     word = rf"(?:{month}|{abbreviated}\.?)"
@@ -159,11 +162,27 @@ def has_publisher_date(front, tail_pages, when):
     )
     official_stamp = any(re.search(pattern, stamped) for pattern in (stamp, split_stamp, county_stamp))
     recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
+    # The Trial Court session template can contain broken word spacing and
+    # misread superscripts in its OCR layer. Keep its county and date exact.
+    split_county = r"[ \t]*".join(map(re.escape, county))
+    trial_court_recital = (
+        rf"(?im)^[ \t]*(?:at[ \t]+|/\\t[ \t]*)a[ \t]+sess[ \t]*ion[ \t]+of[ \t]+th[ \t]*e[ \t]+"
+        rf"{split_county}[ \t]+County[ \t]+Trial[ \t]+Court[,.;]?[ \t]+he[ \t]*ld[ \t]*\n"
+        rf"[ \t]*on[ \t]+the[ \t]+0?{day}(?:st|nd|rd|th|[ \t]*['’](?:\"|[ \t]+1))?"
+        rf"[ \t]+(?:day|clay)[ \t]+of[ \t]+{word},?[ \t]+{year}\b"
+    )
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
     signature = re.compile(r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)", re.I)
     standalone = re.compile(rf"^\s*(?:(?:dated|date|signed)\s*:?\s*)?{exact}[\s._;]*$", re.I)
+    titled_signature = re.compile(
+        rf"(?im)^[ \t]*(?:(?:date|dated)[ \t]*:[ \t]*)?{exact}[ \t_]*\n"
+        rf"[ \t]*(?:date[ \t]{{3,}})?[A-Z][^\n]{{0,85}}\(P[0-9]{{4,6}}\)[ \t]*\n"
+        rf"[ \t]*{re.escape(county)}[ \t]+County[ \t]+(?:Trial|Business)[ \t]+Court\b"
+    )
     signed_day = False
     for page in tail_pages:
+        if titled_signature.search(page[-4200:]):
+            signed_day = True
         lines = [line for line in page[-4200:].splitlines() if line.strip()]
         for index, line in enumerate(lines):
             if signature.search(line) and re.search(exact, line, re.I):
@@ -177,6 +196,7 @@ def has_publisher_date(front, tail_pages, when):
     return bool(
         official_stamp
         or re.search(recital, front)
+        or re.search(trial_court_recital, "\n".join(front.splitlines()[:65]))
         or re.search(header_date, "\n".join(front.splitlines()[:24]))
         or signed_day
     )
@@ -189,9 +209,8 @@ def identify_original(row, text):
     pages = [page for page in text.split("\f") if page.strip()]
     front = "\n".join(pages[:2])[:12000]
     header = pages[0][:6500]
-    if not DECISION_HEADING.search(front) or re.search(
-        r"(?im)^\s*(?:proposed|draft)\s+(?:order|opinion|judgment)\b", front
-    ):
+    heading = DECISION_HEADING.search(front)
+    if not heading or DRAFT_HEADING.search(front, 0, heading.end()) or DRAFT_LABEL.search(front):
         raise InvalidDocumentError("Michigan original has no qualifying decision heading")
 
     circuit = court_from_header(header)
@@ -214,7 +233,7 @@ def identify_original(row, text):
         expected.update(document)
 
     when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, pages[-2:], when):
+    if not isinstance(when, date) or not has_publisher_date(front, pages[-2:], when, CIRCUITS[circuit]):
         raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")

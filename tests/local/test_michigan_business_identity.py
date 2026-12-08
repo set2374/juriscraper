@@ -99,6 +99,46 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "decision heading"):
             identify_original(listing(), TITLE.replace("OPINION AND ORDER", "PROPOSED ORDER") + RECITAL)
 
+    def test_wrapped_proposed_order_reference_is_not_a_draft_heading(self):
+        text = TITLE + RECITAL + "Plaintiff objected to the\nproposed order. The Court considered the objection."
+        self.assertEqual(identify_original(listing(), text).filed, FILED)
+        for marked in ("Proposed Order Denying Motion\n" + text, text + "\nDRAFT ORDER\n"):
+            with self.subTest(marked=marked), self.assertRaisesRegex(InvalidDocumentError, "decision heading"):
+                identify_original(listing(), marked)
+
+    def test_trial_court_session_ocr_preserves_an_exact_dated_court_identity(self):
+        title = TITLE.replace("OAKLAND", "BERRIEN")
+        row = listing("c02-2026-000173-cb.pdf", circuit=2, filed=date(2026, 8, 31))
+        recital = (
+            "   /\\ta sess ion of th e Berri en County Trial Court. he ld\n"
+            "   On the 31 ' 1 clay of August 2026, in the City of\n"
+            "   St. Joseph, Berrien County, Michigan\n"
+        )
+        self.assertEqual(identify_original(row, title + recital).filed, row["catalogue_date"])
+        for changed in (recital.replace("31", "30"), "Plaintiff testified\nOn the 31 ' 1 clay of August 2026"):
+            with self.subTest(changed=changed), self.assertRaisesRegex(InvalidDocumentError, "date"):
+                identify_original(row, title + changed)
+        with self.assertRaisesRegex(InvalidDocumentError, "court"):
+            identify_original(row, title + recital.replace("Berri en", "Oakland"))
+
+    def test_trial_court_verdict_heading_and_signed_date_are_independently_required(self):
+        row = listing("c02-2026-000173-cb.pdf", circuit=2)
+        verdict = TITLE.replace("OAKLAND", "BERRIEN").replace(
+            "OPINION AND ORDER", "FINDINGS OF FACT, CONCLUSIONS OF LAW AND VERDICT\nAFTER NON-JURY TRIAL",
+        )
+        signature = (
+            " November 20, 2026                       ___________________\n"
+            " Date                                    Sample Judge (P12345)\n"
+            "                                         Berrien County Business Court\n"
+        )
+        self.assertEqual(identify_original(row, verdict + "\f" + signature).filed, FILED)
+        for changed in (signature.replace("20,", "19,"), signature.replace("Berrien", "Wayne"),
+                        signature.replace("(P12345)", "")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(InvalidDocumentError, "date"):
+                identify_original(row, verdict + "\f" + changed)
+        with self.assertRaisesRegex(InvalidDocumentError, "decision heading"):
+            identify_original(row, verdict.replace(" AND VERDICT", "") + "\f" + signature)
+
     def test_split_clerk_filing_stamp_corroborates_the_exact_calendar_day(self):
         text = "FILED by Oakland County Circuit Court    2026-000173-CB\n11/20/2026 4:17:22 PM\n" + TITLE
         self.assertEqual(identify_original(listing(), text).filed, FILED)
