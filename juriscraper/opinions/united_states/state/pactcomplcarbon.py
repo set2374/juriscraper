@@ -33,10 +33,12 @@ DOCKET = re.compile(
 )
 BOUNDARY = re.compile(
     r"^\s*[:\- ]*(?:(?:SUPPLEMENTAL|AMENDED)\s+)?"
-    r"(?:MEMORANDUM\s+)?(?:OPINION|ORDER|STATEMENT OF REASONS)"
-    r"(?:\s+AND\s+ORDER)?\s*$",
+    r"(?:(?:MEMORANDUM\s+)?(?:OPINION|ORDER|STATEMENT OF REASONS)"
+    r"(?:\s+AND\s+ORDER)?|DECISION\s+AND\s+ORDER\s+OF\s+COURT)\s*$",
     re.I | re.M,
 )
+SYLLABUS_TOPIC = re.compile(r"^[ \t]*(?:CIVIL|CRIMINAL)[ \t]+LAW[ \t]*-[ \t]*\S", re.I | re.M)
+PREFIXED_DOCKET = re.compile(r"([A-Z]{2,4})-(\d{1,7})-(20\d{2})\Z")
 CAPTION_TAG = re.compile(r"\s+\([A-Za-z][A-Za-z0-9 ./&'-]{0,60}[)}]\s*\Z")
 POLICY = re.compile(r"\b(?:sealed|impounded|confidential)\s+(?:original|document|record|under|report|information)\b", re.I)
 COURT_HEADING = "COURTOFCOMMONPLEASOFCARBONCOUNTY"
@@ -51,6 +53,11 @@ def marked_date(parts):
 
 def has_court_heading(text):
     return COURT_HEADING in re.sub(r"[^A-Z]", "", text[:800].upper())
+
+
+def docket_keys(dockets):
+    """Compare type-first and serial-first printings of the same docket."""
+    return {PREFIXED_DOCKET.sub(r"\2-\1-\3", docket) for docket in dockets.split(", ")}
 
 
 def opinion_after_syllabus(text, issuing_line):
@@ -69,7 +76,11 @@ def opinion_after_syllabus(text, issuing_line):
     if POLICY.search(opinion[:1700]):
         raise InvalidDocumentError("Carbon original needs access review")
     docket = caption_dockets(opinion[:boundary.start()])
-    if caption_dockets(pages[0]) != docket:
+    syllabus = pages[0][:CAPTION_CHARS]
+    topic = SYLLABUS_TOPIC.search(syllabus)
+    if topic:
+        syllabus = syllabus[:topic.start()]
+    if docket_keys(caption_dockets(syllabus)) != docket_keys(docket):
         raise InvalidDocumentError("Carbon syllabus and signed caption dockets disagree")
     return opinion, author, docket
 
@@ -85,14 +96,18 @@ def document_identifiers(text, listed, judge):
     if POLICY.search(cover[:1700]):
         raise InvalidDocumentError("Carbon original needs access review")
 
-    surname = re.escape(judge.rsplit(" ", 1)[-1])
+    surname = r"[ \t]*".join(map(re.escape, judge.rsplit(" ", 1)[-1]))
     issuing_line = re.compile(
         rf"^[ \t]*{surname}[ \t]*,[ \t]*(?:P[ \t]*[.]?[ \t]*)?J[ \t]*[.]?[ \t]*[-:,]?[ \t]*([^\n]+)",
         re.I | re.M,
     )
     author = issuing_line.search(cover)
     boundary = BOUNDARY.search(cover)
-    if not author or not boundary or boundary.start() > author.start():
+    topic = SYLLABUS_TOPIC.search(cover.split("\f", 1)[0])
+    if (
+        not author or not boundary or boundary.start() > author.start()
+        or (topic and topic.start() < boundary.start())
+    ):
         cover, author, docket = opinion_after_syllabus(normalized, issuing_line)
     else:
         docket = caption_dockets(cover[:boundary.start()])

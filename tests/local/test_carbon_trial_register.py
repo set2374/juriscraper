@@ -56,6 +56,33 @@ class CarbonDocumentIdentityTests(TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "caption boundary is indeterminate"):
             carbon.document_identifiers(summary + "\f" + opinion + "\f" + opinion, LISTED, JUDGE)
 
+    def test_syllabus_citations_do_not_supply_caption_dockets(self):
+        caption = HEADER + "No. 12-1455\n"
+        summary = caption + "CIVIL LAW – Foreclosure\nPa.R.C.P.No. 1148 – Counterclaims\n"
+        signed = caption + "MEMORANDUM OPINION\nNanovic, P.J. – December 4, 2026\n"
+        self.assertEqual(carbon.document_identifiers(summary + "\f" + signed, LISTED, JUDGE),
+                         ("12-1455", LISTED))
+        with self.assertRaisesRegex(InvalidDocumentError, "caption dockets disagree"):
+            carbon.document_identifiers(summary + "\f" + signed.replace("1455", "1456"), LISTED, JUDGE)
+        no_caption = summary.replace("No. 12-1455\n", "")
+        with self.assertRaisesRegex(InvalidDocumentError, "no bounded docket identity"):
+            carbon.document_identifiers(no_caption + "\f" + signed, LISTED, JUDGE)
+
+    def test_decision_and_order_with_spacing_in_printed_judge_name(self):
+        original = HEADER + "No. 14-2705\nDECISION AND ORDER OF COURT\nSerfas s, J. - December 4, 2026\n"
+        self.assertEqual(carbon.document_identifiers(original, LISTED, "Steven R. Serfass"),
+                         ("14-2705", LISTED))
+        with self.assertRaises(InvalidDocumentError):
+            carbon.document_identifiers(original.replace("Serfas s", "Serfas x"), LISTED, "Steven R. Serfass")
+
+    def test_syllabus_docket_can_print_the_type_before_the_serial(self):
+        summary = HEADER + "No. CR 104-2009\nCRIMINAL LAW - Trial standards\n"
+        signed = HEADER + "No. 104 CR 2009\nMEMORANDUM OPINION\nNanovic, P.J. - December 4, 2026\n"
+        self.assertEqual(carbon.document_identifiers(summary + "\f" + signed, LISTED, JUDGE),
+                         ("104-CR-2009", LISTED))
+        with self.assertRaisesRegex(InvalidDocumentError, "caption dockets disagree"):
+            carbon.document_identifiers(summary + "\f" + signed.replace("2009", "2008"), LISTED, JUDGE)
+
     def test_plural_docket_field_keeps_each_caption_continuation(self):
         original = (
             HEADER + "Commonwealth v.           : Nos. CR-774-2011\n"
