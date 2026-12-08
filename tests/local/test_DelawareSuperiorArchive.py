@@ -67,6 +67,28 @@ class OriginalIdentityTest(TestCase):
                 body = ORIGINAL.replace("SUPERIOR COURT\nOF THE\nSTATE OF DELAWARE", heading)
                 self.assertFalse(original_matches(body, DOCKET, FILED))
 
+    def test_misspelled_heading_requires_dated_caption_and_judicial_closing(self):
+        body = (
+            "IN THE SUPERIOR COURT OF THE STATE OF DELWARE\n"
+            f"                             )   C.A. No. {DOCKET}\n"
+            "Date Submitted: December 1, 2026\n"
+            "\n"
+            "Date Decided: December 4, 2026\n"
+            "\fIT IS SO ORDERED.\n\nJane E. Smith, Judge\n"
+        )
+        self.assertTrue(original_matches(body, DOCKET, FILED))
+        self.assertFalse(original_matches(body, "N25C-12-317", FILED))
+        for changed in (
+            body.replace("SUPERIOR COURT", "COURT OF CHANCERY"),
+            body.replace("Date Submitted: December 1, 2026", "Argued: December 1, 2026"),
+            body.replace("Date Decided: December 4", "Date Decided: December 3"),
+            body.replace("Jane E. Smith, Judge", "Jane E. Smith, Counsel"),
+            body + "\fA draft appendix.",
+            "SEALED VERSION\n" + body,
+        ):
+            with self.subTest(changed=changed):
+                self.assertFalse(original_matches(changed, DOCKET, FILED))
+
     def test_reduced_superior_heading_requires_the_public_caption_legend(self):
         caption = (
             "IN THE SUPERIOR OF THE STATE OF DELAWARE\n"
@@ -141,6 +163,22 @@ class OriginalIdentityTest(TestCase):
         self.assertFalse(original_matches(body, DOCKET, FILED))
         self.assertFalse(original_matches(body.replace("at the request of Defendant", "the witness testified for")
                                           + footer, DOCKET, FILED))
+
+    def test_ordinal_recital_requires_the_actual_signed_disposition(self):
+        body = ORIGINAL.replace(
+            "December 4, 2026\n\n", "",
+        ).replace("Opinion and Order", "This 4th day of December, 2026, it appears to the Court that:")
+        signed = "\fIT IS SO ORDERED.\n\n/s/ Jane Smith\n"
+        self.assertTrue(original_matches(body + signed, DOCKET, FILED))
+        self.assertFalse(original_matches(body + signed, DOCKET, date(2026, 12, 3)))
+        for changed in (
+            body + signed.replace("IT IS SO ORDERED.", "Proposed order"),
+            body + signed.replace("/s/ Jane Smith", "cc: Jane Smith"),
+            body.replace("it appears to the Court that:", "the motion was received.") + signed,
+            body.replace("This 4th day", "\fThis 4th day") + signed,
+        ):
+            with self.subTest(changed=changed):
+                self.assertFalse(original_matches(changed, DOCKET, FILED))
 
     def test_literal_judgment_and_criminal_numbers(self):
         for docket in ("N24J-01079 SPL", "91009357DI", "1506014357A", "2002007001A/B"):

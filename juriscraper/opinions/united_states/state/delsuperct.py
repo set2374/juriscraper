@@ -106,10 +106,6 @@ def original_matches(text, docket, filed):
     caption, submitted, _ = header[:2600].upper().partition("SUBMITTED:")
     if (
         not docket_numbers
-        or not (
-            COURT.search(normalize(header[:3500])) or ALTERNATE_COURT_HEADING.search(top)
-            or (submitted and REDACTED_SUPERIOR_HEADING.search(caption) and PUBLIC_CAPTION_LEGEND.search(caption))
-        )
         or not docket_numbers.issubset(CASE_NUMBER.findall(normalize(header[:2600])))
         or RESTRICTED.search(header)
     ):
@@ -121,6 +117,24 @@ def original_matches(text, docket, filed):
     ordinal = rf"{day}(?:ST|ND|RD|TH)\s+DAY OF\s+{month},?\s+{filed.year}(?!\d)"
     suffix = normalize(" ".join(pages[-2:]))
     final_page = pages[-1].upper()
+    if not (
+        COURT.search(normalize(header[:3500])) or ALTERNATE_COURT_HEADING.search(top)
+        or (submitted and REDACTED_SUPERIOR_HEADING.search(caption) and PUBLIC_CAPTION_LEGEND.search(caption))
+    ):
+        # The published heading misspells Delaware. Corroborate the exact
+        # layout with its dated caption and the named judicial closing.
+        return bool(
+            re.match(r"\A[ \t\r\n]*IN THE SUPERIOR COURT OF THE STATE OF DELWARE[ \t]*$", top, re.M)
+            and re.search(
+                r"(?m)^[ \t]*DATE SUBMITTED:[ \t]+[A-Z]+[ \t]+\d{1,2},[ \t]+\d{4}[ \t]*\r?\n"
+                rf"(?:[ \t]*\r?\n)*[ \t]*DATE DECIDED:[ \t]+{calendar}[ \t]*$",
+                top,
+            )
+            and re.search(
+                rf"{ORDER_CLOSING}[ \t]*[A-Z][A-Z. '-]*,[ \t]+JUDGE[ \t]*$",
+                final_page,
+            )
+        )
     return bool(
         re.search(rf"(?m)^[ \t]*{calendar}[ \t]*$", top)
         or re.search(
@@ -140,10 +154,16 @@ def original_matches(text, docket, filed):
             final_page,
         )
         or (
-            re.search(
-                rf"(?m)^[ \t]*ORDER REGARDING[^\r\n]+[ \t]*\r?\n[ \t\r\n]*"
-                rf"THIS[ \t]+{ordinal},?[ \t]+AT THE REQUEST OF (?:PLAINTIFF|DEFENDANT)\b",
-                header.upper()[:2600],
+            (
+                re.search(
+                    rf"(?m)^[ \t]*ORDER REGARDING[^\r\n]+[ \t]*\r?\n[ \t\r\n]*"
+                    rf"THIS[ \t]+{ordinal},?[ \t]+AT THE REQUEST OF (?:PLAINTIFF|DEFENDANT)\b",
+                    header.upper()[:2600],
+                )
+                or re.search(
+                    rf"(?m)^[ \t]*THIS[ \t]+{ordinal},?[ \t]+IT APPEARS TO THE COURT THAT:[ \t]*$",
+                    top,
+                )
             )
             and re.search(rf"{ORDER_CLOSING}{JUDICIAL_SIGNATURE}", final_page)
         )
