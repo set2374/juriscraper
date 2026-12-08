@@ -33,7 +33,11 @@ ORDER_DATE = re.compile(
     r"[ \t]+day[ \t]+of[ \t]+([A-Z]+),?[ \t]+(20\d{2})\b",
     re.I | re.M,
 )
-SIGNATURE = re.compile(r"^[ \t]*BY THE COURT\b[,:]?", re.I | re.M)
+SIGNATURE = re.compile(
+    r"^[ \t]*(?:DATE:[ \t]*(?P<date>\d{1,2}/\d{1,2}/(?:19|20)?\d{2}"
+    r"|[A-Z]+[ \t]+\d{1,2},[ \t]+(?:19|20)\d{2})[ \t]{2,})?BY THE COURT\b[,:]?",
+    re.I | re.M,
+)
 DISPOSITION_DOCKETS = re.compile(
     rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?"
     rf"(?:[ \t]*:\s*|\s+)"
@@ -79,20 +83,33 @@ def document_identifiers(text, listed, judge):
         raise InvalidDocumentError("Lycoming caption names another county's criminal docket")
 
     dated_orders = list(ORDER_DATE.finditer(text))
+    signatures = list(SIGNATURE.finditer(text))
+    if not signatures:
+        raise InvalidDocumentError("Lycoming original lacks a court signature block")
     try:
         dates = {
             datetime.strptime(f"{day} {month} {year}", "%d %B %Y").date()
             for day, month, year in (order.groups() for order in dated_orders)
         }
+        for signature in signatures:
+            value = signature.group("date")
+            if value is None:
+                continue
+            value = " ".join(value.split())
+            if "/" in value:
+                # The independently listed date fixes the century for a two-digit year.
+                month, day, year = value.split("/")
+                if len(year) == 2:
+                    year = f"{listed.year // 100:02d}{year}"
+                dates.add(date(int(year), int(month), int(day)))
+            else:
+                dates.add(datetime.strptime(value, "%B %d, %Y").date())
     except ValueError as error:
         raise InvalidDocumentError("Lycoming original has an invalid signed date") from error
     if dates != {listed}:
         raise InvalidDocumentError("Lycoming register and written order date need review")
-    signatures = list(SIGNATURE.finditer(text))
     issuer = re.escape(judge.split()[-1])
-    if not signatures:
-        raise InvalidDocumentError("Lycoming original lacks a court signature block")
-    disposition_start = dated_orders[-1].end()
+    disposition_start = dated_orders[-1].end() if dated_orders else boundary.end()
     disposition_end = signatures[-1].start()
     if disposition_start > disposition_end:
         raise InvalidDocumentError("Lycoming order date follows the signature block")

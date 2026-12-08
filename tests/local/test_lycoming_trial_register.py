@@ -93,6 +93,31 @@ class LycomingOriginalTests(TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "written order date"):
             lycoming.document_identifiers(original, FILED + timedelta(days=1), JUDGE)
 
+    def test_signature_date_recognizes_the_courts_inline_date_layouts(self):
+        original = HEADER + "No. CP-41-CR-0000429-2024\nOPINION\nFindings.\n\f"
+        for value in ("6/26/26", "06/26/2026", "June 26, 2026"):
+            signed = f"DATE: {value}     By the Court,\nHon. Ryan M. Tira, Judge\n"
+            with self.subTest(value=value):
+                self.assertEqual(lycoming.document_identifiers(original + signed, FILED, JUDGE),
+                                 ("CP-41-CR-0000429-2024", FILED))
+
+    def test_signature_date_requires_agreement_with_other_signed_dates(self):
+        original = HEADER + "NO. CR-377-2025\nOPINION\n"
+        dated = ORDER.replace("By the Court", "DATE: 6/27/26     By the Court")
+        with self.assertRaisesRegex(InvalidDocumentError, "written order date"):
+            lycoming.document_identifiers(original + dated, FILED, JUDGE)
+        with self.assertRaisesRegex(InvalidDocumentError, "invalid signed date"):
+            lycoming.document_identifiers(original + dated.replace("6/27/26", "6/31/26"), FILED, JUDGE)
+
+    def test_signature_date_keeps_the_signer_and_docket_checks(self):
+        original = HEADER + "NO. CR-377-2025\nOPINION\n"
+        signed = "DATE: June 26, 2026     By the Court,\nHon. Ryan M. Tira, Judge\n"
+        with self.assertRaisesRegex(InvalidDocumentError, "register judge"):
+            lycoming.document_identifiers(original + signed.replace("Tira", "Gardner"), FILED, JUDGE)
+        with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+            lycoming.document_identifiers(original + "Relief denied under docket no. CR-999-2025.\n"
+                                           + signed, FILED, JUDGE)
+
     def test_disposition_dockets_must_be_supported_by_the_caption(self):
         original = (
             HEADER + "No. CR-377-2025\n       : CR-378-2025\nOPINION\n"
