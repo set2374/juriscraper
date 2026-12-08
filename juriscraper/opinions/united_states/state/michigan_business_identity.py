@@ -28,6 +28,7 @@ DOCKET = re.compile(
     r"\s*[-_–]\s*([A-Z]{2,4})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])",
     re.I,
 )
+PACKED_FILENAME_YEAR = re.compile(r"^((?:19|20)[0-9]{2})(?=[0-9]{6,7}[-_–][A-Z]{2,4}(?![A-Z0-9]))", re.I)
 DECISION_HEADING = re.compile(
     r"(?:^[ \t]*(?i:opinion|decision|order|judgment|ruling)\b|(?:[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
     r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b|"
@@ -64,7 +65,12 @@ def filename_identity(path):
     if not prefix:
         return None, None
     circuit = int(prefix[1].lower().replace("o", "0"))
-    return (circuit if 1 <= circuit <= 57 else None), DOCKET.match(filename, prefix.end())
+    docket_part = filename[prefix.end():]
+    # Some archive names omit the separator after the four-digit case year.
+    docket = DOCKET.match(docket_part)
+    if docket is None:
+        docket = DOCKET.match(PACKED_FILENAME_YEAR.sub(r"\1-", docket_part, count=1))
+    return (circuit if 1 <= circuit <= 57 else None), docket
 
 
 def docket_key(match):

@@ -48,6 +48,17 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
                 self.assertEqual(filename_identity(row["publisher_path"])[0], 6)
                 self.assertEqual(identify_original(row, TITLE + RECITAL).court_id, "micirct6")
 
+    def test_archive_filename_can_join_year_and_case_number(self):
+        row = listing("c06-2026000173-cb-(november-20,2026).pdf")
+        self.assertEqual(
+            identify_original(row, TITLE + RECITAL),
+            Identity("micirct6", "26-000173-CB", FILED),
+        )
+        with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+            identify_original(row, TITLE.replace("000173", "000174") + RECITAL)
+        with self.assertRaisesRegex(InvalidDocumentError, "numbers"):
+            identify_original(listing("c06-26000173-cb.pdf"), TITLE + RECITAL)
+
     def test_filename_cannot_bind_a_foreign_court(self):
         wrong = TITLE.replace("OAKLAND", "WAYNE") + RECITAL
         with self.assertRaisesRegex(InvalidDocumentError, "court"):
