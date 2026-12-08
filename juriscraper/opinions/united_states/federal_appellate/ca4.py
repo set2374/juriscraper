@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from datetime import date, datetime
 from urllib.parse import urlsplit
 
@@ -8,6 +9,47 @@ from typing_extensions import override
 from juriscraper.AbstractSite import logger
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+
+def matches_govinfo_edition(
+    official_text: str, govinfo_text: str, docket: str, filed: date
+) -> bool:
+    """Prove that a court original and a stamped GovInfo PDF have equal text."""
+    docket_match = re.fullmatch(r"(\d{2})-(\d{1,5})", docket)
+    if (
+        docket_match is None
+        or not official_text.endswith("\f")
+        or not govinfo_text.endswith("\f")
+    ):
+        return False
+    year, number = docket_match.groups()
+    official_pages = official_text[:-1].split("\f")
+    govinfo_pages = govinfo_text[:-1].split("\f")
+    if len(official_pages) != len(govinfo_pages):
+        return False
+    stamp_pattern = re.compile(
+        rf"USCA4 Appeal: {year}-0*{int(number)}[ \t]+Doc: (\d+)[ \t]+"
+        rf"Filed: {filed:%m/%d/%Y}[ \t]+Pg: (\d+) of {len(official_pages)}"
+        r"[ \t]*\r?\n"
+    )
+    document_number = None
+    for page_number, (official_page, govinfo_page) in enumerate(
+        zip(official_pages, govinfo_pages, strict=True), 1
+    ):
+        govinfo_page = govinfo_page.lstrip()
+        stamp = stamp_pattern.match(govinfo_page)
+        if (
+            stamp is None
+            or int(stamp[2]) != page_number
+            or document_number not in (None, stamp[1])
+        ):
+            return False
+        document_number = stamp[1]
+        official = unicodedata.normalize("NFKC", official_page).split()
+        govinfo = unicodedata.normalize("NFKC", govinfo_page[stamp.end() :]).split()
+        if official != govinfo or (page_number == 1 and not official):
+            return False
+    return True
 
 
 class OfficialRecentSite(PublisherOriginalSite):

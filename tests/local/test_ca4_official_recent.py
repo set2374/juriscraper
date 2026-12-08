@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 
 import pytest
 from lxml import html
@@ -72,3 +73,35 @@ def test_rejects_conflicting_duplicate_listings(site):
     site.html = html.fromstring(f"<ul>{first}{second}</ul>")
     with pytest.raises(ValueError, match="Conflicting Fourth Circuit listings"):
         site._process_html()
+
+
+OFFICIAL = "The judgment is afﬁrmed.\fSo ordered.\f"
+GOVINFO = (
+    "USCA4 Appeal: 25-5 Doc: 51 Filed: 12/01/2026 Pg: 1 of 2\n"
+    "The judgment is affirmed.\f"
+    "  USCA4 Appeal: 25-5 Doc: 51 Filed: 12/01/2026 Pg: 2 of 2\n"
+    "So ordered.\f"
+)
+
+
+def test_matches_complete_mirror_with_page_stamps():
+    assert ca4.matches_govinfo_edition(
+        OFFICIAL, GOVINFO, "25-005", date(2026, 12, 1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("affirmed", "vacated"),
+        ("Doc: 51 Filed: 12/01/2026 Pg: 2", "Doc: 52 Filed: 12/01/2026 Pg: 2"),
+        ("Pg: 2 of 2", "Pg: 1 of 2"),
+        ("Filed: 12/01/2026", "Filed: 12/02/2026"),
+        ("25-5 Doc:", "25-6 Doc:"),
+        ("So ordered.\f", "So ordered."),
+    ],
+)
+def test_mirror_preserves_edition_and_metadata_conflicts(old, new):
+    assert not ca4.matches_govinfo_edition(
+        OFFICIAL, GOVINFO.replace(old, new), "25-005", date(2026, 12, 1)
+    )
