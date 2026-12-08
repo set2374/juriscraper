@@ -24,3 +24,22 @@ The live rehearsal found a plural docket label followed by two docket-only conti
 This adapter extends the previously deployed `81fa2d662aa2aef53eb4e8248bc4a248e94ac819` source package. Its controller and state source registration stay at their reviewed revisions. To install, copy the active combined scraper package, replace only `pactcomplcarbon.py`, and point the native sweep to that copy under the two writer locks. Verify the complete docket sets and dates before enabling the existing trial-court row. To roll back, restore the prior package path and hold the scraper until the docket-identity checks pass.
 
 The nine source tests passed on EX131. Five original court PDFs matched the production docket and filing date, including all three dockets in the continuation sample and both dockets in the OCR sample. The exact source, fixtures, and this installation procedure are available in this commit.
+
+## Amended register labels
+
+Native-Code-First Review:
+- Need: Keep publisher-labelled amended opinions in the scheduled catalogue with their typed dates.
+- Search: Inspected the date grammar, original-document qualification, linked publication checkpoint, and frozen public register.
+- Native option: The existing Carbon adapter and the source engine's stored-original checkpoint already own the register and its verified PDF.
+- Gap: The register can add an amendment marker after its date, which the existing date grammar rejects.
+- Decision: Accept the observed terminal AMENDED marker and keep the edition in duplicate-label comparison.
+- Duplication check: The existing register loop and linked archive verifier remain the only admission paths.
+
+Root-Cause Review:
+- Symptom: The court lists an amended Shanfelt decision on June 29, 2022, and the native sweep excludes the URL before it can verify the stored original.
+- Root cause: The catalogue date pattern permits a docket annotation and punctuation after the date but has no edition field.
+- Evidence: The court catalogue, prothonotary stamp, and appellate opinion establish the June filing. A separate August Shanfelt filing exposes a different gap, where the listed signing date precedes the stamped filing date.
+- Scope: A terminal AMENDED marker qualifies the catalogue row. Unknown trailing marks, contradictory labels for the same URL, and unverified original identities remain on hold.
+- Fix strategy: Extend the existing catalogue grammar and leave original date, docket, digest, and access checks in place.
+- Regression test: Run the real catalogue parse on EX131 against synthetic amended, conflicting-edition and draft labels and the frozen official catalogue.
+- Blast radius: The change affects only Carbon catalogue discovery. The rollout compares the deployed native inventory before switching the scraper overlay.

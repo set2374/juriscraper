@@ -19,7 +19,8 @@ JUDGES = {
 PDF_PATH = re.compile(r"Opinions/(jmatika|jnanovic|jserfass)/[^/?#]+[.]pdf\Z")
 LISTED_DATE = re.compile(
     r"[-\s](?P<date>\d{1,2}[/-]\d{1,2}[/-]20\d{2})"
-    r"(?:\s+\(Case No[.] (?P<docket>[A-Z]{2,4}-\d{1,7}-20\d{2})\))?\s*[.]?\s*$"
+    r"(?:\s+\(Case No[.] (?P<docket>[A-Z]{2,4}-\d{1,7}-20\d{2})\))?"
+    r"(?:\s+(?P<edition>(?i:AMENDED)))?\s*[.]?\s*$"
 )
 MONTH = r"January|February|March|April|May|June|July|August|September|October|November|December"
 ISSUED = re.compile(rf"({MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s+(20\d{{2}})", re.I)
@@ -198,13 +199,14 @@ class Site(PublisherOriginalSite):
             url = urljoin(ORIGIN, quote(path, safe="/%"))
             row = {"name": label[:date_match.start()].strip(), "url": url, "date": listed,
                    "judge": JUDGES[match[1]], "docket": date_match["docket"] or ""}
-            archive.setdefault(url, []).append(row)
+            edition = (date_match["edition"] or "").upper()
+            archive.setdefault(url, []).append((row, edition))
         for url, rows in archive.items():
             if any(row != rows[0] for row in rows[1:]):
                 self.publisher_original_hold_count += 1
                 logger.warning("Carbon register repeats a URL with conflicting labels: %s", url)
             else:
-                self.cases.append(rows[0])
+                self.cases.append(rows[0][0])
         if not self.cases:
             raise ValueError("Carbon register returned no recognizable trial records")
 

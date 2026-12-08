@@ -164,6 +164,10 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
                 <option value="Opinions/jnanovic/annotated.pdf" title="Case v. Party-12-4-2026 (Case No. SA-42-2026)">Annotated</option>
                 <option value="Opinions/jnanovic/month.pdf" title="Case v. Party–12-2026">Month only</option>
                 <option value="Opinions/jnanovic/amended.pdf" title="Case v. Party–12-4-2026 AMENDED">Amended</option>
+                <option value="Opinions/jnanovic/amended.pdf" title="Case v. Party–12-4-2026 Amended">Amended, repeated</option>
+                <option value="Opinions/jnanovic/unknown.pdf" title="Case v. Party–12-4-2026 AMENDED DRAFT">Draft</option>
+                <option value="Opinions/jnanovic/conflicting-editions.pdf" title="Case v. Party–12-4-2026">Original</option>
+                <option value="Opinions/jnanovic/conflicting-editions.pdf" title="Case v. Party–12-4-2026 AMENDED">Amended</option>
             </select>""")
 
         site = carbon.Site(transport=httpx.MockTransport(register))
@@ -171,9 +175,13 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
         self.addAsyncCleanup(site.close_session)
         await site.parse()
         rows = {row["download_urls"].rsplit("/", 1)[1]: row for row in site}
-        self.assertEqual(rows.keys(), {"plain.pdf", "annotated.pdf"})
+        self.assertEqual(rows.keys(), {"plain.pdf", "annotated.pdf", "amended.pdf"})
         plain, annotated = rows["plain.pdf"], rows["annotated.pdf"]
-        self.assertEqual(site.publisher_original_hold_count, 2)
+        amended = rows["amended.pdf"]
+        self.assertEqual(site.publisher_original_hold_count, 3)
+        self.assertEqual(amended["case_dates"], LISTED)
+        self.assertEqual(amended["case_names"], "Case v. Party")
+        self.assertEqual(amended["docket_numbers"], "")
         self.assertEqual(plain["case_dates"], LISTED)
         self.assertEqual(plain["case_names"], "A–B v. C")
         self.assertEqual(plain["docket_numbers"], "")
