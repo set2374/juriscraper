@@ -39,6 +39,7 @@ BOUNDARY = re.compile(
 )
 CAPTION_TAG = re.compile(r"\s+\([A-Za-z][A-Za-z0-9 ./&'-]{0,60}[)}]\s*\Z")
 POLICY = re.compile(r"\b(?:sealed|impounded|confidential)\s+(?:original|document|record|under|report|information)\b", re.I)
+COURT_HEADING = "COURTOFCOMMONPLEASOFCARBONCOUNTY"
 
 
 def marked_date(parts):
@@ -46,25 +47,53 @@ def marked_date(parts):
     return datetime.strptime(f"{month} {day} {year}", "%B %d %Y").date()
 
 
+def has_court_heading(text):
+    return COURT_HEADING in re.sub(r"[^A-Z]", "", text[:800].upper())
+
+
+def opinion_after_syllabus(text, issuing_line):
+    """Require a repeated court docket on the syllabus and the signed page."""
+    pages = text[:32000].split("\f", 4)[:4]
+    candidates = []
+    for page in pages[1:]:
+        page = page[:8000]
+        boundary = BOUNDARY.search(page)
+        author = issuing_line.search(page)
+        if has_court_heading(page) and boundary and author and boundary.start() < author.start():
+            candidates.append((page, boundary, author))
+    if len(candidates) != 1:
+        raise InvalidDocumentError("Carbon issuing line or caption boundary is indeterminate")
+    opinion, boundary, author = candidates[0]
+    if POLICY.search(opinion[:1700]):
+        raise InvalidDocumentError("Carbon original needs access review")
+    docket = caption_dockets(opinion[:boundary.start()])
+    if caption_dockets(pages[0]) != docket:
+        raise InvalidDocumentError("Carbon syllabus and signed caption dockets disagree")
+    return opinion, author, docket
+
+
 def document_identifiers(text, listed, judge):
     """Read the issuing line and the caption docket fields from a public original."""
-    cover = unicodedata.normalize("NFKC", text[:8000]).translate(
+    normalized = unicodedata.normalize("NFKC", text[:32000]).translate(
         str.maketrans({"—": "-", "–": "-", "−": "-"})
     )
-    heading = re.sub(r"[^A-Z]", "", cover[:800].upper())
-    if "COURTOFCOMMONPLEASOFCARBONCOUNTY" not in heading:
+    cover = normalized[:8000]
+    if not has_court_heading(cover):
         raise InvalidDocumentError("Carbon trial court heading is indeterminate")
     if POLICY.search(cover[:1700]):
         raise InvalidDocumentError("Carbon original needs access review")
 
     surname = re.escape(judge.rsplit(" ", 1)[-1])
-    author = re.search(
-        rf"^[ \t]*{surname}[ \t]*,[ \t]*(?:P[ \t]*[.]?[ \t]*)?J[ \t]*[.]?[ \t]*[-:]?[ \t]*([^\n]+)",
-        cover, re.I | re.M,
+    issuing_line = re.compile(
+        rf"^[ \t]*{surname}[ \t]*,[ \t]*(?:P[ \t]*[.]?[ \t]*)?J[ \t]*[.]?[ \t]*[-:,]?[ \t]*([^\n]+)",
+        re.I | re.M,
     )
+    author = issuing_line.search(cover)
     boundary = BOUNDARY.search(cover)
     if not author or not boundary or boundary.start() > author.start():
-        raise InvalidDocumentError("Carbon issuing line or caption boundary is indeterminate")
+        cover, author, docket = opinion_after_syllabus(normalized, issuing_line)
+    else:
+        docket = caption_dockets(cover[:boundary.start()])
     signed_match = ISSUED.fullmatch(author[1].strip().rstrip("."))
     if not signed_match:
         raise InvalidDocumentError("Carbon original needs a verified signed date")
@@ -76,7 +105,6 @@ def document_identifiers(text, listed, judge):
     if signed > listed or listed - signed > timedelta(days=3):
         raise InvalidDocumentError("Carbon register and signed date disagree")
 
-    docket = caption_dockets(cover[:boundary.start()])
     return docket, listed if filed else signed
 
 

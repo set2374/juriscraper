@@ -27,6 +27,29 @@ class CarbonDocumentIdentityTests(TestCase):
             original.replace(HEADER, HEADER + "Filed December 4, 2026\n"), LISTED, JUDGE
         )[1], LISTED)
 
+    def test_signed_opinion_after_a_multipage_syllabus(self):
+        caption = HEADER + "vs. : NO. 603 CR 2019\n"
+        summary = caption + "Criminal Law - Investigatory Stop\n"
+        summary += ("\f" + "Summary text.\n" * 350) * 2
+        signed = caption + "MEMORANDUM OPINION\nNanovic, P.J. , December 4, 2026\n"
+        self.assertEqual(carbon.document_identifiers(summary + "\f" + signed, LISTED, JUDGE),
+                         ("603-CR-2019", LISTED))
+
+        for page in (
+            signed.replace("603", "604"),
+            signed.replace("MEMORANDUM OPINION", "sealed original\nMEMORANDUM OPINION"),
+            signed.replace("December 4", "December 6"),
+        ):
+            with self.subTest(page=page), self.assertRaises(InvalidDocumentError):
+                carbon.document_identifiers(summary + "\f" + page, LISTED, JUDGE)
+
+    def test_prefaced_opinion_holds_competing_signed_pages(self):
+        caption = HEADER + "No. 603 CR 2019\n"
+        summary = caption + "Summary text.\n" * 700
+        opinion = caption + "MEMORANDUM OPINION\nNanovic, P.J. , December 4, 2026\n"
+        with self.assertRaisesRegex(InvalidDocumentError, "caption boundary is indeterminate"):
+            carbon.document_identifiers(summary + "\f" + opinion + "\f" + opinion, LISTED, JUDGE)
+
     def test_plural_docket_field_keeps_each_caption_continuation(self):
         original = (
             HEADER + "Commonwealth v.           : Nos. CR-774-2011\n"
