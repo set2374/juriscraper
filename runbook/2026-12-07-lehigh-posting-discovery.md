@@ -60,3 +60,24 @@ Root-Cause Review:
 - Fix strategy: Preserve the signed-order witness while keeping the register's explicitly labeled filing date. Ignore only ordinary vehicle impoundment syntax in the access check. Preserve native duplicate and same-day guards.
 - Regression test: The unit test covers a next-day filing, future and out-of-window dates, page-boundary vehicle impoundment, and record impoundment or sealing controls. EX131 replays the actual held documents.
 - Blast radius: Only Lehigh's native qualification module changes. Its publisher scope and enabled source identity remain unchanged. Rollback restores the earlier exact source path.
+
+## Account for independently verified duplicate publication links
+
+Native-Code-First Review:
+
+- Need: Account for two official publication links to the same decision without writing a second native decision or confusing it with separate same-day orders.
+- Search: Reviewed `juriscraper/PublisherOriginalSite.py`, `juriscraper/opinions/united_states/state/pactcompllehigh.py`, Delaware's receipt in `juriscraper/opinions/united_states/state/delsuperct.py`, and the installed source-engine command `cl/scrapers/management/commands/cl_scrape_opinions.py` on EX131, including its linked-original checkpoint and same-day edition handling.
+- Native option: Extend the existing Lehigh edition-receipt and discovery path, reusing the bounded court transport and existing docket and filing-date checks. Keep the native controller's exact original and checkpoint handling.
+- Gap: Lehigh's alternate link can point to a separately serialized PDF with a different hash and a listing under another docket in the same joined order. A checkpoint alias alone cannot prove equality of those originals.
+- Decision: Extend the Lehigh source to admit an exact duplicate receipt only when both publisher rows match the verified decision and both originals still match the independently examined bytes. Maintain the raw listing map for separate same-day receipts.
+- Duplication check: There is no second fetch client, PDF parser, writer, scheduler, or watermark.
+
+Root-Cause Review:
+
+- Symptom: The Lehigh intake reports an unresolved same-day original even though the court's two links publish the same 12-page decision.
+- Root cause: The native source invariant treats distinct URLs and PDF bytes as potentially distinct orders. The publisher posted different PDF copies of one joined order under different listed dockets without preserving identical bytes.
+- Evidence: On EX131 the matching docket and filing date, complete extracted text, and all 12 rendered pages matched across the exact publisher originals. The native store already held the verified canonical original and had no record for the alternate.
+- Scope: The affected class is manually verified copies whose exact originals still match a root-owned receipt in the same listing window. Other URLs, distinct same-day orders, missing or changed originals and sealed-record holds follow the existing path.
+- Fix strategy: Verify the original bytes and listing metadata before omitting the alternate from the native worklist. Keep both links in the discovery receipt and log the reconciliation count. Preserve the canonical entry's ordinary qualification and checkpoint checks.
+- Regression test: The EX131 unit test verifies successful reconciliation, changed or unavailable originals, a missing canonical row, conflicting dockets, denied access, repeated receipt URLs, and unsafe receipt files.
+- Blast radius: Lehigh only. Rollback restores the prior service drop-in and exact native overlay. The keyword-filtered coverage scope and source-provider watermarks are unchanged.

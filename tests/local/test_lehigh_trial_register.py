@@ -1,4 +1,10 @@
+import json
+import os
 from datetime import date
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -8,6 +14,9 @@ from juriscraper.opinions.united_states.state import pactcompllehigh as lehigh
 
 DAY = date(2026, 11, 6)
 PUBLIC_URL = "https://www.lccpa.org/opinions/PDFs/OPS31/LCCPA_OP_12345.pdf"
+ALTERNATE_URL = PUBLIC_URL.replace("12345", "54321")
+CANONICAL_PDF = b"%PDF-canonical"
+ALTERNATE_PDF = b"%PDF-alternate wrapper"
 ORDER = """
 IN THE COURT OF COMMON PLEAS OF LEHIGH COUNTY, PENNSYLVANIA
 CRIMINAL DIVISION
@@ -79,6 +88,97 @@ class TestLehighOriginals(unittest.TestCase):
 
 
 class TestLehighSite(unittest.IsolatedAsyncioTestCase):
+    def duplicate_receipt(self):
+        return {
+            "court_id": "pactcompllehigh",
+            "docket": "CR-0040-2026, CR-0061-2026",
+            "filed": DAY.isoformat(),
+            "canonical": {"url": PUBLIC_URL, "sha256": sha256(CANONICAL_PDF).hexdigest()},
+            "alternate": {"url": ALTERNATE_URL, "sha256": sha256(ALTERNATE_PDF).hexdigest()},
+        }
+
+    def row(self, url, docket):
+        return {
+            "url": url, "name": "First Party", "docket": docket,
+            "judge": "Caffrey, Thomas M.", "date": DAY, "posted": date(2026, 11, 30),
+        }
+
+    async def test_duplicate_receipt_accounts_for_both_listings_and_keeps_other_orders(self):
+        separate = PUBLIC_URL.replace("12345", "11111")
+        rows = [self.row(PUBLIC_URL, "40-2026"), self.row(ALTERNATE_URL, "61-2026"),
+                self.row(separate, "40-2026")]
+        async with lehigh.Site() as site:
+            download = AsyncMock(side_effect=(CANONICAL_PDF, ALTERNATE_PDF))
+            with (
+                patch.object(site, "discover_pages", AsyncMock(return_value=rows)),
+                patch.object(site, "duplicate_receipts", return_value=[self.duplicate_receipt()]),
+                patch.object(site, "download_content", download),
+                self.assertLogs(lehigh.__name__, "INFO") as report,
+            ):
+                await site._process_html()
+            self.assertEqual([row["url"] for row in site.cases], [PUBLIC_URL, separate])
+            self.assertEqual(set(site.listed), {PUBLIC_URL, ALTERNATE_URL, separate})
+            self.assertEqual([call.args[0] for call in download.await_args_list], [PUBLIC_URL, ALTERNATE_URL])
+            self.assertIn("1 reviewed duplicate copies across 3 publication links", report.output[0])
+
+    async def test_changed_original_or_listing_never_suppresses_an_alternate(self):
+        cases = (
+            ([self.row(ALTERNATE_URL, "61-2026")], (), 0),
+            ([self.row(PUBLIC_URL, "40-2026"), self.row(ALTERNATE_URL, "99-2026")], (), 0),
+            ([self.row(PUBLIC_URL, "40-2026"), self.row(ALTERNATE_URL, "61-2026")],
+             (CANONICAL_PDF, b"%PDF-a different order"), 2),
+            ([self.row(PUBLIC_URL, "40-2026"), self.row(ALTERNATE_URL, "61-2026")],
+             (InvalidDocumentError("unavailable"),), 1),
+        )
+        async with lehigh.Site() as site:
+            for rows, downloads, calls in cases:
+                download = AsyncMock(side_effect=downloads)
+                with (
+                    self.subTest(rows=rows, downloads=downloads),
+                    patch.object(site, "discover_pages", AsyncMock(return_value=rows)),
+                    patch.object(site, "duplicate_receipts", return_value=[self.duplicate_receipt()]),
+                    patch.object(site, "download_content", download),
+                ):
+                    await site._process_html()
+                    self.assertEqual([row["url"] for row in site.cases], [row["url"] for row in rows])
+                    self.assertEqual(download.await_count, calls)
+
+    async def test_duplicate_validation_stops_on_publisher_denial(self):
+        async with lehigh.Site() as site:
+            site.listed = {PUBLIC_URL: self.row(PUBLIC_URL, "40-2026"),
+                           ALTERNATE_URL: self.row(ALTERNATE_URL, "61-2026")}
+            download = AsyncMock(side_effect=ValueError("publisher declined the request"))
+            with (
+                patch.object(site, "duplicate_receipts", return_value=[self.duplicate_receipt()]),
+                patch.object(site, "download_content", download),
+                self.assertRaisesRegex(ValueError, "publisher declined"),
+            ):
+                await site.reviewed_duplicates()
+            download.assert_awaited_once_with(PUBLIC_URL)
+
+    async def test_duplicate_receipt_requires_safe_file_and_nonoverlapping_urls(self):
+        async with lehigh.Site() as site:
+            with TemporaryDirectory() as directory:
+                receipt = Path(directory) / "receipt.json"
+                link = Path(directory) / "link.json"
+                link.symlink_to(receipt)
+                entry = self.duplicate_receipt()
+                packet = {"schema_version": 1, "groups": [], "aliases": [entry]}
+                receipt.write_text(json.dumps(packet), encoding="utf-8")
+                with patch.dict(os.environ, {lehigh.RECEIPTS_ENV: str(link)}):
+                    with self.assertRaises(InvalidDocumentError):
+                        site.duplicate_receipts()
+                with patch.dict(os.environ, {lehigh.RECEIPTS_ENV: str(receipt)}):
+                    with patch.object(lehigh.os, "fstat", return_value=SimpleNamespace(st_mode=0o100664, st_uid=0)):
+                        with self.assertRaises(InvalidDocumentError):
+                            site.duplicate_receipts()
+                    with patch.object(lehigh.os, "fstat", return_value=SimpleNamespace(st_mode=0o100644, st_uid=0)):
+                        self.assertEqual(site.duplicate_receipts(), [entry])
+                        packet["aliases"].append(entry)
+                        receipt.write_text(json.dumps(packet), encoding="utf-8")
+                        with self.assertRaises(InvalidDocumentError):
+                            site.duplicate_receipts()
+
     async def test_native_cases_use_linked_original_checkpoints(self):
         self.assertIn("pactcompllehigh", scheduled_state_sources)
         rows = [{

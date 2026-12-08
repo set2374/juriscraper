@@ -1,7 +1,12 @@
 """Court-posted Lehigh trial decisions matched by the public keyword search."""
 
+import json
+import logging
+import os
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from hashlib import sha256
+from stat import S_ISREG
 from zoneinfo import ZoneInfo
 
 from juriscraper.lib.exceptions import InvalidDocumentError
@@ -48,6 +53,9 @@ VEHICLE_IMPOUNDMENT = re.compile(
     re.I,
 )
 MAX_SIGNING_LEAD_DAYS = 3
+RECEIPTS_ENV = "LITIGUS_NATIVE_LEHIGH_EDITION_RECEIPTS"
+MAX_RECEIPT_BYTES = 1024 * 1024
+logger = logging.getLogger(__name__)
 RESTRICTED_CAPTION = re.compile(
     r"\b(?:juvenile|custody|dependency|adoption|protection\s+from\s+abuse)\b",
     re.I,
@@ -148,10 +156,77 @@ class Site(LehighPublications):
         end = datetime.now(ZoneInfo("America/New_York")).date()
         rows = await self.discover_pages(end - timedelta(days=MAX_WINDOW_DAYS - 1), end)
         self.listed = {row["url"]: row for row in rows}
+        duplicates = await self.reviewed_duplicates()
+        if duplicates:
+            logger.info("Lehigh reconciled %d reviewed duplicate copies across %d publication links",
+                        len(duplicates), len(rows))
         self.cases = [
             {key: row[key] for key in ("name", "url", "date", "docket", "judge")}
             for row in rows
+            if row["url"] not in duplicates
         ]
+
+    def duplicate_receipts(self):
+        path = os.environ.get(RECEIPTS_ENV)
+        if not path:
+            return ()
+        try:
+            with open(path, "rb", opener=lambda name, flags: os.open(
+                name, flags | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )) as source:
+                details = os.fstat(source.fileno())
+                if not S_ISREG(details.st_mode) or details.st_uid != 0 or details.st_mode & 0o022:
+                    raise ValueError("Unsafe Lehigh receipt file")
+                payload = source.read(MAX_RECEIPT_BYTES + 1)
+            if len(payload) > MAX_RECEIPT_BYTES:
+                raise ValueError("Lehigh receipt file exceeds limit")
+            packet = json.loads(payload)
+            aliases = packet.get("aliases", [])
+            if packet["schema_version"] != 1 or not isinstance(aliases, list) or len(aliases) > 8:
+                raise ValueError("Unrecognized Lehigh receipt format")
+            seen = set()
+            for entry in aliases:
+                if entry["court_id"] != "pactcompllehigh" or not listed_dockets(entry["docket"]):
+                    raise ValueError("Invalid Lehigh receipt court or docket")
+                if date.fromisoformat(entry["filed"]).isoformat() != entry["filed"]:
+                    raise ValueError("Invalid Lehigh receipt filing date")
+                for kind in ("canonical", "alternate"):
+                    original = entry[kind]
+                    url = original["url"]
+                    if (
+                        url in seen or not self.archive_contains_url(url)
+                        or not re.fullmatch(r"[0-9a-f]{64}", original["sha256"])
+                    ):
+                        raise ValueError("Invalid or overlapping Lehigh receipt original")
+                    seen.add(url)
+            return aliases
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+            raise InvalidDocumentError("Could not verify Lehigh duplicate receipts") from exc
+
+    async def reviewed_duplicates(self):
+        duplicates = set()
+        for entry in self.duplicate_receipts():
+            canonical, alternate = entry["canonical"], entry["alternate"]
+            if any(original["url"] not in self.listed for original in (canonical, alternate)):
+                continue
+            filed = date.fromisoformat(entry["filed"])
+            docket = entry["docket"]
+            if not all(self.publisher_checkpoint_matches(original["url"], docket, filed)
+                       for original in (canonical, alternate)):
+                continue
+            try:
+                for original in (canonical, alternate):
+                    body = await self.download_content(original["url"])
+                    if sha256(body).hexdigest() != original["sha256"]:
+                        break
+                else:
+                    duplicates.add(alternate["url"])
+                    continue
+            except InvalidDocumentError:
+                # Leave both listings to the ordinary linked-original privacy and availability checks.
+                pass
+            logger.warning("Lehigh reviewed duplicate bytes were not verified, retaining both listings")
+        return duplicates
 
     def publisher_checkpoint_matches(self, url, docket, filed):
         listing = self.listed.get(url)
