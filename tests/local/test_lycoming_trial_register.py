@@ -13,6 +13,11 @@ FILED = date(2026, 6, 26)
 JUDGE = "Ryan M. Tira"
 HEADER = "IN THE COURT OF COMMON PLEAS OF LYCOMING COUNTY, PENNSYLVANIA\n"
 ORDER = "AND NOW, this 26th day of June, 2026\nBy the Court,\nHon. Ryan M. Tira, Judge\n"
+ESTATE = (
+    HEADER + "IN RE: ESTATE OF          : ORPHAN’S COURT DIVISION\n"
+    "TEST PARTY                : DOCKET NO.: OC-41-24-0128\n"
+    "OPINION AND ORDER\n" + ORDER
+)
 
 
 def listing(day, filename, *, category="Civil:"):
@@ -124,6 +129,32 @@ class LycomingOriginalTests(TestCase):
         original = HEADER + "Parties    : DOCKET NO.: 2023-01345\nOPINION\n" + ORDER
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("2023-01345", FILED))
+
+    def test_estate_caption_accepts_county_bearing_orphans_court_docket(self):
+        self.assertEqual(lycoming.document_identifiers(ESTATE, FILED, JUDGE),
+                         ("OC-41-24-0128", FILED))
+        other_docket = ESTATE.replace("By the Court", "Granted under docket no. OC-41-24-0129.\nBy the Court")
+        with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+            lycoming.document_identifiers(other_docket, FILED, JUDGE)
+
+    def test_orphans_court_docket_still_requires_public_estate_identity(self):
+        for altered in (
+            ESTATE.replace("OC-41", "OC-42"),
+            ESTATE.replace("24-0128", "24-0000"),
+            ESTATE.replace("ESTATE OF", "GUARDIANSHIP OF"),
+            ESTATE.replace("ORPHAN’S COURT DIVISION", "CIVIL ACTION"),
+            ESTATE.replace("OPINION AND ORDER", "NO. 2024-01912\nOPINION AND ORDER"),
+            ESTATE + "A minor beneficiary is protected by the order.\n",
+            ESTATE + "The exhibits remain under seal.\n",
+        ):
+            with self.subTest(altered=altered), self.assertRaises(InvalidDocumentError):
+                lycoming.document_identifiers(altered, FILED, JUDGE)
+
+    def test_orphans_court_docket_family_preserves_court_year_and_serial(self):
+        pattern = lycoming.Site.publisher_docket_family("OC-41-24-0128").replace("[[:space:]", "[\\s")
+        self.assertRegex("OC 41-24-128", pattern)
+        for number in ("OC-42-24-128", "OC-41-25-128", "OC-41-24-1280", "CR-41-24-128"):
+            self.assertNotRegex(number, pattern)
 
     def test_terminal_accordingly_disposition_requires_the_publisher_date(self):
         dated_order = ORDER.replace("AND NOW, this", "Accordingly, this")

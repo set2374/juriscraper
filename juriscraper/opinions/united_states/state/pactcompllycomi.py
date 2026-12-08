@@ -14,9 +14,10 @@ COURT_HEADER = re.compile(
     re.I | re.M,
 )
 STATE_CRIMINAL = r"CP[ \t-]+\d{2}[ \t-]+CR[ \t-]+\d{1,7}[ \t-]+20\d{2}"
+ORPHANS_NUMBER = r"OC[ \t-]+\d{2}[ \t-]+\d{2}[ \t-]+\d{1,7}"
 NUMBER = (rf"(?:{STATE_CRIMINAL}|(?:CR|SA)[ \t-]*\d{{1,6}}[ \t-]+20\d{{2}}"
           r"|CV[ \t-]*(?:20\d{2}|\d{2})[ \t-]+\d{1,6}(?:,\d{3})?"
-          r"|20\d{2}[ \t]*-[ \t]*\d{3,6})")
+          rf"|{ORPHANS_NUMBER}|20\d{{2}}[ \t]*-[ \t]*\d{{3,6}})")
 DOCKET_FIELD = re.compile(
     rf"\bNos?[ \t]*\.*[ \t]*:?[ \t]*({NUMBER})(?![\w,-])"
     rf"|^[ \t]*(?:(?:v(?:s)?\.[ \t]*|[^\n:]+[ \t]{{3,}}):)?[ \t:|]*({NUMBER})[ \t:|]*$",
@@ -35,6 +36,14 @@ SHORT_CIVIL_DISPOSITION = re.compile(
     re.I,
 )
 CIVIL_KEY = re.compile(r"(?:CV-)?(?:19|20)?([0-9]{2})-([0-9]{1,6})")
+ORPHANS_KEY = re.compile(r"OC-([0-9]{2})-([0-9]{2})-([0-9]{1,7})")
+ORPHANS_DIVISION = re.compile(r"\borphan['’]s[ \t]+court[ \t]+division\b", re.I)
+ESTATE_CAPTION = re.compile(r"^[ \t]*in[ \t]+re[ \t]*:[ \t]*(?:the[ \t]+)?estate[ \t]+of\b", re.I | re.M)
+ESTATE_POLICY_HOLD = re.compile(
+    r"\b(?:adoption|guardianship\s+of\s+(?:a\s+)?minor|incapacitated\s+person"
+    r"|minor\s+(?:child|beneficiary)|under\s+seal)\b",
+    re.I,
+)
 ORDER_HEADING = re.compile(
     r"^[ \t:]*(?:AMENDED |SUPPLEMENTAL )?(?:MEMORANDUM[ \t]+)?"
     r"(?:OPINION|ORDER|FINDINGS OF FACT)\b",
@@ -110,6 +119,16 @@ def document_identifiers(text, listed, judge):
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")
     if any(number.startswith("CP-") and not number.startswith("CP-41-") for number in numbers):
         raise InvalidDocumentError("Lycoming caption names another county's criminal docket")
+    estate_numbers = [ORPHANS_KEY.fullmatch(number) for number in numbers if number.startswith("OC-")]
+    if estate_numbers:
+        if any(not match or match[1] != "41" or int(match[3]) == 0 for match in estate_numbers):
+            raise InvalidDocumentError("Lycoming caption has an invalid Orphans' Court docket")
+        if len(estate_numbers) != len(numbers) or not (
+            ORPHANS_DIVISION.search(caption) and ESTATE_CAPTION.search(caption)
+        ):
+            raise InvalidDocumentError("Lycoming Orphans' Court docket lacks an estate caption")
+        if ESTATE_POLICY_HOLD.search(text):
+            raise InvalidDocumentError("Lycoming estate original has a policy review marker")
 
     dated_orders = list(ORDER_DATE.finditer(text))
     signatures = list(SIGNATURE.finditer(text))
@@ -258,6 +277,11 @@ class Site(PublisherOriginalSite):
                 year, serial = match.groups()
                 alternatives.append(
                     rf"(?:CV[[:space:]-]*)?(?:19|20)?{year}[[:space:]-]+0*{int(serial)}"
+                )
+            elif match := ORPHANS_KEY.fullmatch(part):
+                county, year, serial = match.groups()
+                alternatives.append(
+                    rf"OC[[:space:]-]+{county}[[:space:]-]+{year}[[:space:]-]+0*{int(serial)}"
                 )
         if not alternatives:
             return exact

@@ -43,3 +43,24 @@ Root-Cause Review:
 - Fix strategy: Normalize PDF page breaks to line breaks. Accept a colon after a numbered docket label and the specific "Accordingly, this" date opening. Apply the existing unsupported-docket check to colons in numbered disposition references.
 - Regression test: Synthetic format variants and exact archived court originals exercise both accepted forms, the normal control and the conflicting docket hold.
 - Blast radius: Only the Lycoming parser changes. The combined native source receipt and retained prior overlay support immediate rollback.
+
+## Public Orphans' Court estate dockets
+
+Native-Code-First Review:
+
+- Need: Bind a court-published estate ruling to the printed Orphans' Court docket before native ingestion.
+- Search: Checked the Lycoming source's caption, docket, and disposition checks and the shared publisher family matcher and native same-day safeguard.
+- Native option: Extend the existing caption grammar and family matcher. Keep the source-engine writer and index path.
+- Gap: The current grammar recognizes civil and criminal series but has no county-bearing OC format.
+- Decision: Admit the observed county-bearing format in a Lycoming Orphans' Court estate caption. Preserve the printed docket, identifier boundaries, and all filing and signature checks.
+- Duplication check: No new discovery or writer is needed. The family matcher can flag a differently zero-padded estate serial for identity review.
+
+Root-Cause Review:
+
+- Symptom: The December 8 source sweep rejected a signed public estate ruling for an unrecognized docket identity.
+- Root cause: The printed OC docket was outside the native civil and criminal grammar. The older manual archive pass also treated the entire Wills and Estates category as sensitive.
+- Evidence: The signed original and the publisher register agree on the filing date and issuing judge. The PDF identifies Orphans' Court Division, an estate caption, and the county and docket in the same heading.
+- Scope: County-bearing estate dockets in the published Orphans' Court estate-caption layout. Other Orphans' Court matters, protected proceedings, wrong-county numbers, mixed series and conflicting disposition dockets remain holds.
+- Fix strategy: Extend the source's docket grammar and keep separate court-division and estate-caption checks. Leave the publisher's original bytes and the native access and duplicate safeguards in place.
+- Regression test: EX131 exercises the estate format, alternate zero padding, conflicting counties and dockets, and sensitive or unsupported captions. Replay the exact published PDF against the deployed baseline and exact candidate.
+- Blast radius: Lycoming source qualification only. Restore the previous exact package pin for rollback.
