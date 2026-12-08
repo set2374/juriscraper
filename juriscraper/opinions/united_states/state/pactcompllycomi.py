@@ -7,7 +7,11 @@ from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.string_utils import normalize_dashes
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
-COURT_HEADER = "INTHECOURTOFCOMMONPLEASOFLYCOMINGCOUNTYPENNSYLVANIA"
+COURT_HEADER = re.compile(
+    r"^[ \t]*(?:IN\s+THE\s+)?COURT\s+OF\s+COMMON\s+PLEAS"
+    r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*)LYCOMING\s+COUNTY[ \t]*,?\s+PENNSYLVANIA[ \t]*\.?[ \t]*$",
+    re.I | re.M,
+)
 STATE_CRIMINAL = r"CP[ \t-]+\d{2}[ \t-]+CR[ \t-]+\d{1,7}[ \t-]+20\d{2}"
 NUMBER = (rf"(?:{STATE_CRIMINAL}|(?:CR|SA)[ \t-]*\d{{1,6}}[ \t-]+20\d{{2}}"
           r"|CV[ \t-]*(?:20\d{2}|\d{2})[ \t-]+\d{1,6}(?:,\d{3})?"
@@ -56,16 +60,17 @@ def canonical_docket(value):
 def document_identifiers(text, listed, judge):
     text = normalize_dashes(text).replace("\f", "\n")
     cover = text[:2400]
-    if COURT_HEADER not in re.sub(r"[^A-Z]", "", cover[:1200].upper()):
-        raise InvalidDocumentError("Lycoming original has an indeterminate court heading")
     if POLICY_HOLD.search(text):
         raise InvalidDocumentError("Lycoming original has a policy review marker")
     boundary = ORDER_HEADING.search(cover)
     if not boundary:
         raise InvalidDocumentError("Lycoming document caption is indeterminate")
+    caption = cover[:boundary.start()]
+    if not COURT_HEADER.search(caption[:1200]):
+        raise InvalidDocumentError("Lycoming original has an indeterminate court heading")
 
     numbers = {}
-    for marked, unmarked in DOCKET_FIELD.findall(cover[:boundary.start()]):
+    for marked, unmarked in DOCKET_FIELD.findall(caption):
         numbers.setdefault(canonical_docket(marked or unmarked), None)
     if not 1 <= len(numbers) <= 8:
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")

@@ -45,6 +45,27 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CV-24-00724", FILED))
 
+    def test_issuing_court_accepts_observed_archive_caption_layouts(self):
+        document = "Case: No. CV 24-00,724\nOPINION\n" + ORDER
+        for heading in (
+            "COURT OF COMMON PLEAS, LYCOMING COUNTY, PENNSYLVANIA\n",
+            "IN THE COURT OF COMMON PLEAS FOR LYCOMING COUNTY, PENNSYLVANIA\n",
+            "IN THE COURT OF COMMON PLEAS OF LYCOMING COUNTY,\n    PENNSYLVANIA\n",
+        ):
+            with self.subTest(heading=heading):
+                self.assertEqual(lycoming.document_identifiers(heading + document, FILED, JUDGE),
+                                 ("CV-24-00724", FILED))
+
+    def test_issuing_court_rejects_another_county_and_a_heading_in_the_body(self):
+        caption = "Case: No. CV 24-00,724\nOPINION\n"
+        for document in (
+            "COURT OF COMMON PLEAS, CLINTON COUNTY, PENNSYLVANIA\n" + caption + ORDER,
+            caption + HEADER + ORDER,
+            "COURT OF COMMON PLEAS, LYCOMING COUNTY, PENNSYLVANIA (quoted)\n" + caption + ORDER,
+        ):
+            with self.subTest(document=document), self.assertRaisesRegex(InvalidDocumentError, "court heading"):
+                lycoming.document_identifiers(document, FILED, JUDGE)
+
     def test_full_criminal_docket_and_short_signed_reference(self):
         original = (
             HEADER + "Commonwealth : No. CP-41-CR-0000429-2024\n"
