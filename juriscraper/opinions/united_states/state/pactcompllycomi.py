@@ -8,7 +8,8 @@ from juriscraper.lib.string_utils import normalize_dashes
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 COURT_HEADER = "INTHECOURTOFCOMMONPLEASOFLYCOMINGCOUNTYPENNSYLVANIA"
-NUMBER = (r"(?:(?:CR|SA)[ \t-]*\d{1,6}[ \t-]+20\d{2}"
+STATE_CRIMINAL = r"CP[ \t-]+\d{2}[ \t-]+CR[ \t-]+\d{1,7}[ \t-]+20\d{2}"
+NUMBER = (rf"(?:{STATE_CRIMINAL}|(?:CR|SA)[ \t-]*\d{{1,6}}[ \t-]+20\d{{2}}"
           r"|CV[ \t-]*(?:20\d{2}|\d{2})[ \t-]+\d{1,6}(?:,\d{3})?"
           r"|20\d{2}[ \t]*-[ \t]*\d{3,6})")
 DOCKET_FIELD = re.compile(
@@ -35,6 +36,10 @@ DISPOSITION_DOCKETS = re.compile(
     re.I,
 )
 DOCKET_NUMBER = re.compile(NUMBER, re.I)
+CRIMINAL_KEY = re.compile(r"(?:CP-41-)?CR-(\d{1,7})-(20\d{2})")
+SHORT_DISPOSITION_CASE = re.compile(
+    r"\bin\s+case\s+(?:no\.[ \t]*)?(\d{1,7})[ \t-]+(20\d{2})(?![\w-])", re.I
+)
 POLICY_HOLD = re.compile(
     r"\b(?:sealed|confidential)\s+(?:record|case|document|proceeding)\b"
     r"|\b(?:juvenile\s+(?:case|court|record)|dependency proceedings)\b",
@@ -64,6 +69,8 @@ def document_identifiers(text, listed, judge):
         numbers.setdefault(canonical_docket(marked or unmarked), None)
     if not 1 <= len(numbers) <= 8:
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")
+    if any(number.startswith("CP-") and not number.startswith("CP-41-") for number in numbers):
+        raise InvalidDocumentError("Lycoming caption names another county's criminal docket")
 
     dated_orders = list(ORDER_DATE.finditer(text))
     try:
@@ -88,6 +95,16 @@ def document_identifiers(text, listed, judge):
         order_dockets = {canonical_docket(number) for number in DOCKET_NUMBER.findall(reference)}
         if not order_dockets <= numbers.keys():
             raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
+    criminal_keys = {
+        (int(match[1]), match[2])
+        for number in numbers
+        if (match := CRIMINAL_KEY.fullmatch(number))
+    }
+    if criminal_keys and any(
+        (int(serial), year) not in criminal_keys
+        for serial, year in SHORT_DISPOSITION_CASE.findall(disposition)
+    ):
+        raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     signature_start = signatures[-1].end()
     signer = re.split(r"(?im)^[ \t]*(?:cc|copy)\s*:", text[signature_start:signature_start + 190], maxsplit=1)[0]
     if not re.search(rf"\b{issuer}\b[ \t]*,?[ \t]+(?:(?:Senior|President)[ \t]+)?Judge\b", signer, re.I):

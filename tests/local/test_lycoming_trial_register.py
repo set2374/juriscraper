@@ -45,6 +45,19 @@ class LycomingOriginalTests(TestCase):
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
                          ("CV-24-00724", FILED))
 
+    def test_full_criminal_docket_and_short_signed_reference(self):
+        original = (
+            HEADER + "Commonwealth : No. CP-41-CR-0000429-2024\n"
+            "             :     CP-41-CR-1596-2024\n"
+            "OPINION AND ORDER\n" + ORDER.replace("By the Court", "Relief in case 429-2024.\nBy the Court")
+        )
+        self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
+                         ("CP-41-CR-0000429-2024, CP-41-CR-1596-2024", FILED))
+        with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+            lycoming.document_identifiers(original.replace("case 429-2024", "case 429-2025"), FILED, JUDGE)
+        with self.assertRaisesRegex(InvalidDocumentError, "another county"):
+            lycoming.document_identifiers(original.replace("CP-41-CR-1596", "CP-42-CR-1596"), FILED, JUDGE)
+
     def test_labeled_civil_docket_can_follow_a_colon(self):
         original = HEADER + "Parties    : DOCKET NO.: 2023-01345\nOPINION\n" + ORDER
         self.assertEqual(lycoming.document_identifiers(original, FILED, JUDGE),
