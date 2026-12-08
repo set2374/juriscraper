@@ -183,7 +183,12 @@ def has_publisher_date(front, tail_pages, when, county):
     for page in tail_pages:
         if titled_signature.search(page[-4200:]):
             signed_day = True
-        lines = [line for line in page[-4200:].splitlines() if line.strip()]
+        # The printed date line can continue as underscores after the year.
+        lines = [
+            re.sub(r"(?<=\d)_+(?=[ \t/]|$)", " ", line)
+            for line in page[-4200:].splitlines()
+            if line.strip()
+        ]
         for index, line in enumerate(lines):
             if signature.search(line) and re.search(exact, line, re.I):
                 signed_day = True

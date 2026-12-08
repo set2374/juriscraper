@@ -71,6 +71,16 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "date"):
             identify_original(listing(), text)
 
+    def test_printed_date_underline_in_a_signed_order(self):
+        tail = "November 20, 2026_           __/s/ Sample Judge_____"
+        self.assertEqual(identify_original(listing(), TITLE + "\f" + tail).filed, FILED)
+        for unqualified in (
+            tail.replace("20,", "19,"),
+            tail.replace("/s/ Sample Judge", "for review"),
+        ):
+            with self.subTest(unqualified=unqualified), self.assertRaisesRegex(InvalidDocumentError, "date"):
+                identify_original(listing(), TITLE + "\f" + unqualified)
+
     def test_file_date_has_to_be_attributable(self):
         good = "FILED November 20, 2026\n" + TITLE
         self.assertEqual(identify_original(listing(), good).filed, FILED)
