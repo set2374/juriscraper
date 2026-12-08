@@ -134,9 +134,12 @@ class LehighPublications(PublisherOriginalSite):
         return total, rows
 
     async def discover(self, start: date, end: date):
+        await super()._download()
+        return await self.discover_pages(start, end)
+
+    async def discover_pages(self, start: date, end: date):
         if not 0 <= (end - start).days < MAX_WINDOW_DAYS:
             raise ValueError("Lehigh posting window must span 1 to 90 days")
-        await super()._download()
         document = self.checked_document(self.request["response"])
         rows = {}
         expected = None

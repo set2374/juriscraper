@@ -18,3 +18,24 @@ Root-Cause Review:
 - Fix strategy: Apply the publisher source invariant by querying posting dates, confirming the echoed filters and result ranges, verifying the count over every page, and preserving distinct original URLs. Reject changes in total count, repeated links, or redirects and refusals.
 - Regression test: The EX131 test in `tests/local/test_lehigh_publications.py` exercises late filings, distinct original URLs on the same docket, pagination, empty and singular responses, scope mismatches, and publisher refusals. Recorded public responses check the three-page result against the single-page result.
 - Blast radius: The adapter is callable for discovery. It has no effect on the scheduled sweep until the controller and its coverage report are wired to this source.
+
+## Native original qualification
+
+Native-Code-First Review:
+
+- Need: Bind the exposed posting URL to a public trial decision prior to native writing, and reuse native receipts for previously indexed files.
+- Search: Checked `juriscraper/opinions/united_states/state/pactcompllycomi.py`, `juriscraper/PublisherOriginalSite.py`, and the installed source-engine `cl/scrapers/management/commands/cl_scrape_opinions.py` linked-original and checkpoint methods on EX131.
+- Native option: Extend the installed PublisherOriginalSite and existing linked-original worker for court identity, PDF download, extraction, and checkpointed native publication handling.
+- Gap: The Lehigh publisher uses a new caption layout, two formats for criminal dockets, consolidated captions, and official filing dates that sometimes supplement blank days in its public PDF copies.
+- Decision: Extend the native linked-original source with the court-specific docket and order witness. Publish the source's limited scope through the existing inventory interface.
+- Duplication check: No separate scheduler, extractor, native writer, checkpoint, or coverage report is required.
+
+Root-Cause Review:
+
+- Symptom: Public keyword discovery can return different documents under the same docket and date, while some county listing dates postdate the order and some listed criminal numbers omit the CR prefix.
+- Root cause: The source register and PDF have complementary parts of the decision identity. The native invariant requires binding the original before acknowledging a checkpoint. A keyword result is weaker than a complete publisher inventory.
+- Evidence: EX131 matched nine exact court documents using the native identity rules in layout and raw text formats. Some are consolidated and one tested pair has different orders under one docket and filing date.
+- Scope: Lehigh Court of Common Pleas judicial orders with a bounded caption and a corresponding public listing. Conflicting court, docket, date, judge, and access cases stay held. The native same-day edition check still applies.
+- Fix strategy: Reuse the source posting date scope and native checkpoint contract, bind the filing date to the court's exact linked order, and leave scope-limited publication coverage visible in the census.
+- Regression test: The unit test in `tests/local/test_lehigh_trial_register.py` covers civil consolidation, exact filing dates, docket aliases, incompatible original evidence, and previously stored originals. EX131 exercises the public archive evidence in two text formats.
+- Blast radius: Only the Lehigh registration and discovery and qualification adapter change. The shared transport and existing courtesy and privacy handling are retained. Rollback disables the source and restores the preceding native overlay.

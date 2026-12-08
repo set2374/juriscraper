@@ -163,6 +163,7 @@ __all__ = [
     "oklacrimapp",
     "pa",
     "pactcomplcarbon",
+    "pactcompllehigh",
     "pactcompllycomi",
     "pacommwct",
     "pasuperct",
