@@ -1,0 +1,74 @@
+import asyncio
+
+import pytest
+from lxml import html
+
+from juriscraper.opinions.united_states.federal_appellate import ca4
+
+
+def listing(heading, file, *, status="Unpublished", date="November 13, 2026"):
+    return f"""
+        <li class="sfnewsListItem sflistitem">
+          <h3 class="sfnewsTitle">{heading}</h3>
+          <div class="sfnewsContent">{status} opinion after argument</div>
+          <div class="sfnewsContent">
+            <a href="https://www.ca4.uscourts.gov/opinions/{file}">Opinion</a>
+          </div>
+          <div class="sfnewsMetaInfo">{date}</div>
+        </li>
+    """
+
+
+@pytest.fixture
+def site():
+    adapter = ca4.OfficialRecentSite()
+    yield adapter
+    asyncio.run(adapter.request["session"].aclose())
+
+
+def test_keeps_short_dockets_and_amended_documents(site):
+    rows = [
+        '<li class="sfnewsListItem"><h3>'
+        "No Published Opinions of the Court released on 11/13/2026</h3></li>",
+        listing("246050.U First v. Second", "246050A.U.pdf"),
+        listing("255.P Third v. Fourth", "255.P.pdf", status="Published"),
+        listing("25-5.P Third v. Fourth", "255.P.pdf", status="Published"),
+    ]
+    site.html = html.fromstring(f"<ul>{''.join(rows)}</ul>")
+    site._process_html()
+    assert [case["docket"] for case in site.cases] == ["24-6050", "25-5"]
+    assert [case["status"] for case in site.cases] == ["Unpublished", "Published"]
+    assert site.cases[0]["url"].endswith("/246050A.U.pdf")
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        listing("246050.U First v. Second", "246051.U.pdf"),
+        listing("246050.U First v. Second", "246050.P.pdf"),
+        listing(
+            "246050.U First v. Second", "246050.U.pdf", status="Published"
+        ),
+        listing("246050A.U First v. Second", "246050B.U.pdf"),
+        listing(
+            "246050.U First v. Second", "246050.U.pdf?source=modified"
+        ),
+        listing("246050.U First v. Second", "246050.U.pdf").replace(
+            "www.ca4.uscourts.gov", "mirror.invalid"
+        ),
+    ],
+)
+def test_rejects_conflicting_release_identity(site, row):
+    site.html = html.fromstring(f"<ul>{row}</ul>")
+    with pytest.raises(ValueError, match="Fourth Circuit release"):
+        site._process_html()
+
+
+def test_rejects_conflicting_duplicate_listings(site):
+    first = listing("246050.U First v. Second", "246050.U.pdf")
+    second = listing(
+        "246050.U First v. Second", "246050.U.pdf", date="November 14, 2026"
+    )
+    site.html = html.fromstring(f"<ul>{first}{second}</ul>")
+    with pytest.raises(ValueError, match="Conflicting Fourth Circuit listings"):
+        site._process_html()

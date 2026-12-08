@@ -1,11 +1,82 @@
 import re
 from datetime import date, datetime
+from urllib.parse import urlsplit
 
 from dateutil.relativedelta import relativedelta
 from typing_extensions import override
 
 from juriscraper.AbstractSite import logger
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
+from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+
+class OfficialRecentSite(PublisherOriginalSite):
+    """Read the court's recent list separately from the GovInfo archive."""
+
+    archive_name = "Fourth Circuit recent opinions"
+    origin = "https://www.ca4.uscourts.gov"
+    catalogue = f"{origin}/opinions/recent-opinions"
+    pdf_path = re.compile(
+        r"opinions/(?P<year>\d{2})-?(?P<number>\d{1,4})"
+        r"(?P<edition>[A-Z]?)\.(?P<status>[PU])\.pdf"
+    )
+    heading_pattern = re.compile(
+        r"(?P<year>\d{2})-?(?P<number>\d{1,4})"
+        r"(?P<edition>[A-Z]?)\.(?P<status>[PU])\s+(?P<caption>.+)"
+    )
+    empty_heading = re.compile(
+        r"No (?:Published )?Opinions of the Court released on "
+        r"\d{2}/\d{2}/\d{4}"
+    )
+    should_have_results = True
+
+    @override
+    def _process_html(self) -> None:
+        cases_by_url = {}
+        for row in self.html.xpath(
+            "//li[contains(concat(' ', normalize-space(@class), ' '), ' sfnewsListItem ')]"
+        ):
+            title = " ".join(row.xpath("string(h3)").split())
+            links = row.xpath("./div//a/@href")
+            if not links and self.empty_heading.fullmatch(title):
+                continue
+            heading = self.heading_pattern.fullmatch(title)
+            if (
+                len(links) != 1
+                or heading is None
+                or not self.archive_contains_url(links[0])
+            ):
+                raise ValueError(
+                    f"Unexpected Fourth Circuit release listing: {title!r}"
+                )
+            (url,) = links
+            original = self.pdf_path.fullmatch(urlsplit(url).path.lstrip("/"))
+            status = {"P": "Published", "U": "Unpublished"}[heading["status"]]
+            designation = row.xpath("normalize-space(./div[1])")
+            if (
+                original is None
+                or original["year"] != heading["year"]
+                or int(original["number"]) != int(heading["number"])
+                or original["status"] != heading["status"]
+                or heading["edition"] not in ("", original["edition"])
+                or not designation.startswith(f"{status} opinion ")
+            ):
+                raise ValueError(
+                    f"Conflicting Fourth Circuit release metadata: {title!r}"
+                )
+            date_label = row.xpath(
+                "normalize-space(./div[contains(@class, 'sfnewsMetaInfo')])"
+            )
+            case = {
+                "name": heading["caption"],
+                "url": url,
+                "date": datetime.strptime(date_label, "%B %d, %Y").date(),
+                "status": status,
+                "docket": f"{heading['year']}-{int(heading['number'])}",
+            }
+            if cases_by_url.setdefault(url, case) != case:
+                raise ValueError(f"Conflicting Fourth Circuit listings for {url}")
+        self.cases.extend(cases_by_url.values())
 
 
 class Site(OpinionSiteLinear):
