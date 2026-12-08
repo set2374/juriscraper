@@ -40,6 +40,8 @@ BOUNDARY = re.compile(
 CAPTION_TAG = re.compile(r"\s+\([A-Za-z][A-Za-z0-9 ./&'-]{0,60}[)}]\s*\Z")
 POLICY = re.compile(r"\b(?:sealed|impounded|confidential)\s+(?:original|document|record|under|report|information)\b", re.I)
 COURT_HEADING = "COURTOFCOMMONPLEASOFCARBONCOUNTY"
+CAPTION_CHARS = 8_000
+LEADING_PAGES = 6
 
 
 def marked_date(parts):
@@ -53,10 +55,10 @@ def has_court_heading(text):
 
 def opinion_after_syllabus(text, issuing_line):
     """Require a repeated court docket on the syllabus and the signed page."""
-    pages = text[:32000].split("\f", 4)[:4]
+    pages = text.split("\f", LEADING_PAGES)[:LEADING_PAGES]
     candidates = []
     for page in pages[1:]:
-        page = page[:8000]
+        page = page[:CAPTION_CHARS]
         boundary = BOUNDARY.search(page)
         author = issuing_line.search(page)
         if has_court_heading(page) and boundary and author and boundary.start() < author.start():
@@ -74,10 +76,10 @@ def opinion_after_syllabus(text, issuing_line):
 
 def document_identifiers(text, listed, judge):
     """Read the issuing line and the caption docket fields from a public original."""
-    normalized = unicodedata.normalize("NFKC", text[:32000]).translate(
+    normalized = unicodedata.normalize("NFKC", text[:CAPTION_CHARS * LEADING_PAGES]).translate(
         str.maketrans({"—": "-", "–": "-", "−": "-"})
     )
-    cover = normalized[:8000]
+    cover = normalized[:CAPTION_CHARS]
     if not has_court_heading(cover):
         raise InvalidDocumentError("Carbon trial court heading is indeterminate")
     if POLICY.search(cover[:1700]):

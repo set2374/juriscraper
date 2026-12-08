@@ -32,8 +32,14 @@ class CarbonDocumentIdentityTests(TestCase):
         summary = caption + "Criminal Law - Investigatory Stop\n"
         summary += ("\f" + "Summary text.\n" * 350) * 2
         signed = caption + "MEMORANDUM OPINION\nNanovic, P.J. , December 4, 2026\n"
-        self.assertEqual(carbon.document_identifiers(summary + "\f" + signed, LISTED, JUDGE),
-                         ("603-CR-2019", LISTED))
+        for extra_pages in range(3):
+            with self.subTest(page=4 + extra_pages):
+                prefaced = summary + ("\f" + "Summary continues.\n" * 285) * extra_pages
+                self.assertEqual(carbon.document_identifiers(prefaced + "\f" + signed, LISTED, JUDGE),
+                                 ("603-CR-2019", LISTED))
+        beyond_limit = summary + ("\f" + "Summary continues.\n" * 285) * 3
+        with self.assertRaisesRegex(InvalidDocumentError, "caption boundary is indeterminate"):
+            carbon.document_identifiers(beyond_limit + "\f" + signed, LISTED, JUDGE)
 
         for page in (
             signed.replace("603", "604"),
