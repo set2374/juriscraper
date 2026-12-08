@@ -52,6 +52,21 @@ VEHICLE_IMPOUNDMENT = re.compile(
     r"(impounded)\b",
     re.I,
 )
+SEALED_APPELLATE_EXHIBITS = re.compile(
+    r"^[ \t]*[0-9]+\.\s+A\s+copy\s+of\s+(?:the\s+)?appellant['’]s\s+"
+    r"pre[- ]?sentence\s+investigation\s+report"
+    r"(?:\s+and\s+sexually\s+violent\s+predator\s+assessment)?,?\s+"
+    r"(?:submitted\s+)?for\s+review\s+by\s+the\s+superior\s+court,\s+"
+    r"and\s+(?:that\s+)?said\s+reports?\s+shall\s+be\s+sealed\s+to\s+"
+    r"preserve\s+(?:its|their)\s+confidentiality\s+pursuant\s+to\s+"
+    r"Pa\.\s*R\.\s*Crim\.\s*P\.\s*703\.[ \t]*$",
+    re.I | re.M,
+)
+APPELLATE_EXHIBIT_HEADING = re.compile(
+    r"^[ \t]*(?:pre[- ]?sentence[ \t]+investigation[ \t]+report"
+    r"|sexually[ \t]+violent[ \t]+predator[ \t]+assessment)\b",
+    re.I | re.M,
+)
 MAX_SIGNING_LEAD_DAYS = 3
 RECEIPTS_ENV = "LITIGUS_NATIVE_LEHIGH_EDITION_RECEIPTS"
 MAX_RECEIPT_BYTES = 1024 * 1024
@@ -99,6 +114,14 @@ def document_identifiers(item, text):
     policy_text = re.sub(r"(?m)^[ \t]*[0-9]{1,4}[ \t]*$", "", text)
     # Impounded property in a case narrative differs from an impounded record.
     policy_text = VEHICLE_IMPOUNDMENT.sub(lambda match: match[0][:-len(match[1])], policy_text)
+    signature = SIGNATURE.search(policy_text)
+    if signature is not None and not APPELLATE_EXHIBIT_HEADING.search(policy_text):
+        # The transmission item seals its attachments. Check the signed opinion separately.
+        order_end = signature.start()
+        policy_text = (
+            SEALED_APPELLATE_EXHIBITS.sub("\n", policy_text[:order_end])
+            + policy_text[order_end:]
+        )
     if POLICY.search(policy_text) or RESTRICTED_CAPTION.search(caption):
         raise InvalidDocumentError("Lehigh original has an access review marker")
 

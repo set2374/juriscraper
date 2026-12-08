@@ -45,6 +45,17 @@ BY THE COURT:
 ____________________
 J. Brian Johnson, Judge
 """
+PSI_TRANSMISSION = (
+    "1. A copy of the appellant’s Pre-Sentence Investigation Report submitted for\n"
+    "   review by the Superior Court, and that said report shall be sealed to\n"
+    "   preserve its confidentiality pursuant to Pa.R.Crim.P. 703.\n"
+)
+ASSESSMENT_TRANSMISSION = (
+    "1. A copy of Appellant’s Pre-Sentence Investigation Report and Sexually\n"
+    "   Violent Predator Assessment, for review by the Superior Court, and that\n"
+    "   said reports shall be sealed to preserve their confidentiality pursuant to\n"
+    "   Pa.R.Crim.P. 703.\n"
+)
 
 
 class TestLehighOriginals(unittest.TestCase):
@@ -69,6 +80,30 @@ class TestLehighOriginals(unittest.TestCase):
         for restricted in ("The companion record was impounded.", "The supporting report shall be sealed."):
             with self.assertRaises(InvalidDocumentError):
                 lehigh.document_identifiers(item, ORDER + narrative + restricted)
+
+    def test_numbered_transmission_item_seals_a_separate_appellate_exhibit(self):
+        item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=DAY)
+        for transmission in (PSI_TRANSMISSION, ASSESSMENT_TRANSMISSION):
+            with self.subTest(transmission=transmission):
+                order = ORDER.replace("BY THE COURT:", transmission + "BY THE COURT:")
+                self.assertEqual(lehigh.document_identifiers(item, order), ("CR-0040-2026", DAY))
+
+    def test_transmission_item_does_not_clear_other_access_markers(self):
+        item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=DAY)
+        order = ORDER.replace("BY THE COURT:", PSI_TRANSMISSION + "BY THE COURT:")
+        for restricted in (
+            order + "\nThis opinion shall be sealed.\n",
+            order.replace("FIRST PARTY", "FIRST PARTY, JUVENILE DIVISION"),
+            order.replace("Pre-Sentence Investigation Report", "record in this case"),
+            order.replace("703.", "703. The opinion remains under seal."),
+            ORDER + PSI_TRANSMISSION,
+            order + "\nPRE-SENTENCE INVESTIGATION REPORT\n",
+            order + "\nSEXUALLY VIOLENT PREDATOR ASSESSMENT\n",
+        ):
+            with self.subTest(restricted=restricted), self.assertRaisesRegex(
+                InvalidDocumentError, "access review marker"
+            ):
+                lehigh.document_identifiers(item, restricted)
 
     def test_original_binding_rejects_conflicts_and_protected_content(self):
         item = dict(docket_numbers="CR-40-2026", judges="Caffrey, Thomas M.", case_dates=DAY)

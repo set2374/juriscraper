@@ -81,3 +81,24 @@ Root-Cause Review:
 - Fix strategy: Verify the original bytes and listing metadata before omitting the alternate from the native worklist. Keep both links in the discovery receipt and log the reconciliation count. Preserve the canonical entry's ordinary qualification and checkpoint checks.
 - Regression test: The EX131 unit test verifies successful reconciliation, changed or unavailable originals, a missing canonical row, conflicting dockets, denied access, repeated receipt URLs, and unsafe receipt files.
 - Blast radius: Lehigh only. Rollback restores the prior service drop-in and exact native overlay. The keyword-filtered coverage scope and source-provider watermarks are unchanged.
+
+## Separately sealed appellate exhibits
+
+Native-Code-First Review:
+
+- Need: Qualify public signed rulings that direct the clerk to transmit particular confidential reports separately under seal.
+- Search: Checked the Lehigh document binding, its restricted-caption and full-body checks, and the source-engine's existing publisher-original workflow.
+- Native option: Keep the installed publication register, signed order and docket verification, and native checkpointed writer.
+- Gap: The Lehigh policy matcher sees the word sealed without identifying the affected document.
+- Decision: Recognize the precise numbered Rule 703 transmission item before the court signature. Continue checking the rest of the opinion and its caption.
+- Duplication check: No extra intake path, source request, parser, or state is added.
+
+Root-Cause Review:
+
+- Symptom: The December 8 Lehigh sweep reported three valid public PDFs as invalid and left the source incomplete.
+- Root cause: The existing matcher cannot distinguish an instruction sealing a separately transmitted report from a restriction on the publication itself.
+- Evidence: The three originals matched the earlier hashes and each named a separate presentence report for the Superior Court. One original contained a further use of sealed outside the transmission item.
+- Scope: Only the explicit Rule 703 transmission item for a presentence report, with or without the listed assessment, in the unsigned portion of the public order preceding the matching signature. Unrelated restrictions and restrictions elsewhere remain holds.
+- Fix strategy: Exclude only that precise numbered item from the existing policy scan. Preserve the original bytes and all identity checks.
+- Regression test: Verify both report layouts, and verify that the same-source tests still reject an order subject to sealing, an unrelated record, a restricted caption, a transmission item in the opinion narrative, and an independent restriction.
+- Blast radius: Lehigh qualification only. The prior exact scraper package provides rollback.
