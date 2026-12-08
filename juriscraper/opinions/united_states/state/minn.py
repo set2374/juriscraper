@@ -9,14 +9,15 @@
 # 2024-08-09: update and implement backscraper, grossir
 
 import re
-from datetime import UTC, date, datetime
-from urllib.parse import urljoin
+from datetime import UTC, date, datetime, timedelta
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from typing_extensions import override
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.exceptions import BotChallengeError
 from juriscraper.lib.network_utils import add_delay
+from juriscraper.lib.string_utils import convert_date_string
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
@@ -75,6 +76,7 @@ class Site(OpinionSiteLinear):
         # we abort without issuing the query.
         if self.html is None:
             return
+        self._check_for_bot_challenge()
 
         # Pause before the actual query to respect the site's rate limit.
         if not self.test_mode_enabled():
@@ -84,20 +86,94 @@ class Site(OpinionSiteLinear):
         if self.html is None:
             return
 
-        self._check_for_bot_challenge()
-
-        # This warning is useful for backscraping
-        results_number = self.html.xpath(
-            "//div[@class='searchresult_number']/text()"
+        start_date = self.params.get("start-date")
+        earliest = (
+            datetime.strptime(start_date, "%m/%d/%Y").date()
+            if start_date
+            else datetime.now(UTC).date() - timedelta(days=self.days_interval)
         )
-        if results_number:
-            results_number = results_number[0].split(" of ")[-1].strip()
-            if int(results_number) > 10:
-                logger.warning(
-                    "Page has a size 10, and there are %s results for this query",
-                    results_number,
-                )
+        expected_start, expected_total = 1, None
+        seen_urls = set()
+        previous_date = None
+        while True:
+            self._check_for_bot_challenge()
+            page_start = len(self.cases)
+            self._collect_page()
+            page = self.cases[page_start:]
+            for record in page:
+                filed = convert_date_string(record["date"])
+                if filed is None or (previous_date is not None and filed > previous_date):
+                    raise ValueError("Minnesota opinion pages did not stay sorted by filing date")
+                if record["url"] in seen_urls:
+                    raise ValueError("Minnesota opinion pages repeated an original")
+                seen_urls.add(record["url"])
+                previous_date = filed
+            if expected_start > 1 and not page:
+                raise ValueError("Minnesota opinion pagination returned an empty page")
+            if not page or (expected_start == 1 and previous_date < earliest):
+                return
+            start, end, total = self._page_range()
+            if (
+                start != expected_start
+                or end > total
+                or end - start + 1 != len(page)
+                or (expected_total is not None and total != expected_total)
+            ):
+                raise ValueError("Minnesota opinion inventory changed during pagination")
+            if end == total or previous_date < earliest:
+                return
+            params = self._next_page(end)
+            if not self.test_mode_enabled():
+                await add_delay(self.request_delay, deviation=0)
+            self.html = await self._download(
+                {"params": params, "follow_redirects": False}
+            )
+            if self.html is None:
+                raise ValueError("Minnesota visit window ended before completing the opinion list")
+            expected_start, expected_total = end + 1, total
 
+    def _page_range(self):
+        labels = self.html.xpath("//div[@class='searchresult_number']/text()")
+        matched = (
+            re.fullmatch(r"Results (\d+) - (\d+) of (\d+)", labels[0].strip())
+            if len(labels) == 1
+            else None
+        )
+        if not matched:
+            raise ValueError("Minnesota opinion page did not report its result range")
+        return tuple(int(number) for number in matched.groups())
+
+    def _next_page(self, consumed):
+        links = self.html.xpath(
+            "//a[.//span[normalize-space()='view next results']]/@href"
+        )
+        if len(links) != 1 or not links[0].startswith("?url="):
+            raise ValueError("Minnesota opinion result page lacks an unambiguous next link")
+        link = parse_qs(urlsplit(links[0]).query, strict_parsing=True)
+        if list(link) != ["url"] or len(link["url"]) != 1:
+            raise ValueError("Minnesota opinion next link was not in the publisher format")
+        # Send the public search endpoint only its own continuation token. The
+        # nested address identifies its search service and is never contacted.
+        inner = urlsplit(link["url"][0])
+        continuation = parse_qs(inner.query, strict_parsing=True)
+        file_ids = continuation.get("v:file", [])
+        if (
+            inner.scheme != "https"
+            or not re.fullmatch(
+                r"(?:g46palsearch\d+\.iaas|search\.oet)\.state\.mn\.us(?::443)?",
+                inner.netloc,
+            )
+            or inner.path != "/vivisimo/cgi-bin/query-meta"
+            or inner.fragment
+            or set(continuation) != {"v:file", "v:state"}
+            or len(file_ids) != 1
+            or not re.fullmatch(r"viv_[A-Za-z0-9]+", file_ids[0])
+            or continuation["v:state"] != [f"root|root-{consumed}-10|0"]
+        ):
+            raise ValueError("Minnesota opinion next link did not match the publisher cursor")
+        return link
+
+    def _collect_page(self):
         for case in self.html.xpath("//div[@class='searchresult']"):
             name = re.sub(r"\s+", " ", case.xpath(".//a/text()")[0])
             name_match = re.search(r"(?P<name>.+)\. A\d{2}-\d+", name)
