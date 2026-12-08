@@ -16,6 +16,10 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
 class Site(OpinionSiteLinear):
+    # A release can contain new or revised documents after known opinions.
+    # Keep digest deduplication without treating those entries as a stopping point.
+    recheck_all_published_documents = True
+
     # https://www.ca5.uscourts.gov/opinions?group=flat&pageSize=1000&quick=30
     base_url = "https://www.ca5.uscourts.gov/opinions/results"
     # Oldest opinion available on the court's search
