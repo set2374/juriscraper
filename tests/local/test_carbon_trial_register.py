@@ -1,4 +1,6 @@
 from datetime import date
+from hashlib import sha256
+from unittest.mock import patch
 from unittest import IsolatedAsyncioTestCase, TestCase
 
 import httpx
@@ -189,10 +191,58 @@ class CarbonRegisterTests(IsolatedAsyncioTestCase):
         self.assertEqual(annotated["case_names"], "Case v. Party")
         self.assertEqual(annotated["docket_numbers"], "SA-42-2026")
         original = HEADER + "No . SA-42 - 2026\nOPINION\nNanovic, J. - December 4, 2026\n"
-        self.assertEqual(carbon.Site.identify_publisher_document(annotated, original),
+        self.assertEqual(site.identify_publisher_document(annotated, original),
                          ("SA-42-2026", LISTED))
         with self.assertRaisesRegex(InvalidDocumentError, "original docket disagree"):
-            carbon.Site.identify_publisher_document(annotated, original.replace("42", "48"))
+            site.identify_publisher_document(annotated, original.replace("42", "48"))
+
+    async def test_reviewed_filing_date_reconciles_an_incomplete_catalogue_label(self):
+        url = carbon.ORIGIN + "/Opinions/jmatika/verified.pdf"
+        label = "Example v. Party-12-2026"
+        original = b"%PDF-1.7\nverified public court original"
+        correction = {
+            "label": label, "caption": "Example v. Party", "docket": "26-0123",
+            "date": LISTED.isoformat(), "pdf_sha256": sha256(original).hexdigest(),
+        }
+        current = {"label": label, "body": original}
+
+        def publisher(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404, text="Not found")
+            if str(request.url) == url:
+                return httpx.Response(200, headers={"content-type": "application/pdf"}, content=current["body"])
+            return httpx.Response(200, text=f"""<select>
+                <option value="Opinions/jmatika/verified.pdf" title="{current['label']}">Public record</option>
+                <option value="Opinions/jmatika/regular.pdf" title="Regular v. Party-12-4-2026">Other</option>
+                </select>""")
+
+        site = carbon.Site(transport=httpx.MockTransport(publisher))
+        site.request_delay = 0
+        self.addAsyncCleanup(site.close_session)
+        with patch.object(site, "read_catalogue_corrections", return_value={url: correction}):
+            await site.parse()
+            rows = {row["download_urls"]: row for row in site}
+            item = rows[url]
+            self.assertEqual(item["case_dates"], LISTED)
+            self.assertEqual(item["docket_numbers"], "26-0123")
+            self.assertEqual(site.publisher_checkpoint_sha256(url), correction["pdf_sha256"])
+            self.assertEqual(await site.download_content(url), original)
+            self.assertEqual(site.identify_publisher_document(item, HEADER), ("26-0123", LISTED))
+            self.assertFalse(site.publisher_checkpoint_matches(url, "26-0124", LISTED))
+
+            for body in (HEADER + "sealed original", "IN THE COURT OF ANOTHER COUNTY"):
+                with self.subTest(body=body), self.assertRaises(InvalidDocumentError):
+                    site.identify_publisher_document(item, body)
+            current["body"] = b"%PDF-1.7\nchanged"
+            with self.assertRaisesRegex(InvalidDocumentError, "has changed"):
+                await site.download_content(url)
+
+            current["label"] = "Different v. Party-12-4-2026"
+            site.cases.clear()
+            site.html = html.fromstring(publisher(httpx.Request("GET", carbon.CATALOGUE)).text)
+            await site._process_html()
+            self.assertNotIn(url, [row["url"] for row in site.cases])
+            self.assertIsNone(site.publisher_checkpoint_sha256(url))
 
     async def test_http_refusal_never_triggers_a_document_or_redirect_request(self):
         requests = []

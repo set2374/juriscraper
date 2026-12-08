@@ -43,3 +43,22 @@ Root-Cause Review:
 - Fix strategy: Extend the existing catalogue grammar and leave original date, docket, digest, and access checks in place.
 - Regression test: Run the real catalogue parse on EX131 against synthetic amended, conflicting-edition and draft labels and the frozen official catalogue.
 - Blast radius: The change affects only Carbon catalogue discovery. The rollout compares the deployed native inventory before switching the scraper overlay.
+
+## Verified filing dates
+
+Native-Code-First Review:
+- Need: Retain accurately filed decisions when the publisher dates its archive with an incomplete label or the judge's date.
+- Search: Inspected the source engine linked checkpoint, existing protected catalogue correction packets, and live Carbon archive evidence.
+- Native option: Reuse the protected correction reader and the engine's existing stored-original digest enforcement.
+- Gap: The linked archive cannot bind reviewed corrections to their stored and downloaded PDF bytes.
+- Decision: Share the protected reader and apply scoped Carbon rows at their exact published label and verified original digest.
+- Duplication check: The existing transport, qualification and checkpoint continue to own discovery, source restrictions, storage and publication.
+
+Root-Cause Review:
+- Symptom: Three searchable and readable Carbon originals cannot be recognized by the nightly archive checkpoint.
+- Root cause: The catalogue omits a day for one original and shows a signing date before the independently verified filing date for two others.
+- Evidence: The court original, clerk stamp or signed order and the appellate record independently bind each docket and filing date. The existing checkpoint reproduces the holds.
+- Scope: Reviewed public originals bound to an exact URL, displayed label, docket, date and SHA-256. Wrong court headings, restricted text, changed documents and conflicting labels remain held.
+- Fix strategy: Recover the archive identity from the protected reviewed packet. Require the same original digest on download and checkpoint reuse.
+- Regression test: Exercise exact and changed catalogue labels, changed original bytes, court and access restrictions, and stored byte verification. Re-run Delaware correction coverage against the shared file check.
+- Blast radius: Existing source configurations and automatic date rules stay in place wherever they have no matching correction. Roll back the adapter, verified packet and native controller together.

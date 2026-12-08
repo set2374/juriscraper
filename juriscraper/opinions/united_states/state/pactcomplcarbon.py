@@ -1,12 +1,15 @@
 """Published trial decisions from the Carbon County law journal."""
+import os
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from hashlib import sha256
 from urllib.parse import quote, unquote, urljoin
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.string_utils import normalize_dashes
+from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 ORIGIN = "https://www.carboncourts.com"
@@ -179,16 +182,75 @@ class Site(PublisherOriginalSite):
     catalogue = CATALOGUE
     pdf_path = PDF_PATH
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reviewed_originals = {}
+
+    def read_catalogue_corrections(self):
+        path = os.environ.get("LITIGUS_NATIVE_PA_CARBON_CATALOGUE_CORRECTIONS")
+        if not path:
+            return {}
+        try:
+            corrections = read_catalogue_correction_packet(path)
+            for url, reviewed in corrections.items():
+                if (
+                    not self.archive_contains_url(url)
+                    or not re.fullmatch(r"[0-9a-f]{64}", reviewed["pdf_sha256"])
+                    or not all(
+                        isinstance(reviewed[key], str) and reviewed[key].strip()
+                        for key in ("label", "caption")
+                    )
+                    or date.fromisoformat(reviewed["date"]).isoformat() != reviewed["date"]
+                    or caption_dockets("\n".join(f"No. {part}" for part in reviewed["docket"].split(", ")))
+                    != reviewed["docket"]
+                ):
+                    raise ValueError("Invalid reviewed Carbon original identity")
+            return corrections
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+            raise InvalidDocumentError("Could not verify Carbon catalogue corrections") from exc
+
+    def publisher_checkpoint_sha256(self, url):
+        reviewed = self.reviewed_originals.get(url)
+        return reviewed["pdf_sha256"] if reviewed else None
+
+    def publisher_checkpoint_matches(self, url, docket, filed):
+        reviewed = self.reviewed_originals.get(url)
+        return not reviewed or (docket, filed.isoformat()) == (reviewed["docket"], reviewed["date"])
+
+    async def download_content(self, download_url, doctor_is_available=True, media_root=""):
+        content = await super().download_content(download_url, doctor_is_available, media_root)
+        digest = self.publisher_checkpoint_sha256(download_url)
+        if digest and sha256(content).hexdigest() != digest:
+            raise InvalidDocumentError("Reviewed Carbon original has changed")
+        return content
+
     async def _process_html(self):
         archive = {}
+        self.reviewed_originals = {}
+        corrections = self.read_catalogue_corrections()
+        stale_corrections = set()
         for option in self.html.xpath("//select/option[@value]"):
             path = option.attrib["value"].strip()
             if not path.startswith("Opinions/") or path.startswith("Opinions/appellate/"):
                 continue
             match = PDF_PATH.fullmatch(unquote(path))
             label = option.get("title") or "".join(option.itertext()).removesuffix(" (PDF)")
+            if not match:
+                self.publisher_original_hold_count += 1
+                continue
+            url = urljoin(ORIGIN, quote(path, safe="/%"))
+            reviewed = corrections.get(url)
+            if reviewed:
+                if " ".join(label.split()) != reviewed["label"]:
+                    stale_corrections.add(url)
+                    continue
+                row = {"name": reviewed["caption"], "url": url,
+                       "date": date.fromisoformat(reviewed["date"]),
+                       "judge": JUDGES[match[1]], "docket": reviewed["docket"]}
+                archive.setdefault(url, []).append((row, "reviewed"))
+                continue
             date_match = LISTED_DATE.search(normalize_dashes(label))
-            if not match or not date_match:
+            if not date_match:
                 self.publisher_original_hold_count += 1
                 continue
             try:
@@ -196,22 +258,32 @@ class Site(PublisherOriginalSite):
             except ValueError:
                 self.publisher_original_hold_count += 1
                 continue
-            url = urljoin(ORIGIN, quote(path, safe="/%"))
             row = {"name": label[:date_match.start()].strip(), "url": url, "date": listed,
                    "judge": JUDGES[match[1]], "docket": date_match["docket"] or ""}
             edition = (date_match["edition"] or "").upper()
             archive.setdefault(url, []).append((row, edition))
+        self.publisher_original_hold_count += len(stale_corrections - archive.keys())
         for url, rows in archive.items():
-            if any(row != rows[0] for row in rows[1:]):
+            if url in stale_corrections or any(row != rows[0] for row in rows[1:]):
                 self.publisher_original_hold_count += 1
                 logger.warning("Carbon register repeats a URL with conflicting labels: %s", url)
             else:
                 self.cases.append(rows[0][0])
+                if url in corrections:
+                    self.reviewed_originals[url] = corrections[url]
         if not self.cases:
             raise ValueError("Carbon register returned no recognizable trial records")
 
-    @staticmethod
-    def identify_publisher_document(item, text):
+    def identify_publisher_document(self, item, text):
+        url = item["download_urls"]
+        if reviewed := self.reviewed_originals.get(url):
+            if (
+                not self.publisher_checkpoint_matches(url, item["docket_numbers"], item["case_dates"])
+                or not has_court_heading(text)
+                or POLICY.search(text[:1700])
+            ):
+                raise InvalidDocumentError("Reviewed Carbon original has conflicting metadata")
+            return reviewed["docket"], item["case_dates"]
         docket, filed = document_identifiers(text, item["case_dates"], item["judges"])
         listed_docket = item["docket_numbers"]
         if listed_docket and docket != listed_docket:

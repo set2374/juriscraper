@@ -1,12 +1,10 @@
 """Official Superior Court of Delaware decisions, including late revisions."""
 
 import asyncio
-import json
 import os
 import re
 from datetime import date, datetime
 from hashlib import sha256
-from stat import S_ISREG
 from time import monotonic
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
@@ -17,6 +15,7 @@ from typing_extensions import override
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.log_tools import make_default_logger
 from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
+from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.opinions.united_states.state import delpublicregister
 
 logger = make_default_logger()
@@ -191,20 +190,8 @@ def read_catalogue_corrections():
     if not path:
         return {}
     try:
-        with open(
-            path, encoding="utf-8",
-            opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK),
-        ) as source:
-            details = os.fstat(source.fileno())
-            if (
-                details.st_uid != 0 or details.st_mode & 0o022
-                or not S_ISREG(details.st_mode) or details.st_size > 1024 * 1024
-            ):
-                raise ValueError("Invalid Delaware correction file ownership or type")
-            packet = json.load(source)
-        if packet["schema_version"] != 1 or not isinstance(packet["corrections"], dict):
-            raise ValueError("Unrecognized Delaware correction format")
-        for url, correction in packet["corrections"].items():
+        corrections = read_catalogue_correction_packet(path)
+        for url, correction in corrections.items():
             if (
                 not delpublicregister.Site.official_pdf.fullmatch(url)
                 or urlsplit(url).netloc != "courts.delaware.gov"
@@ -222,7 +209,7 @@ def read_catalogue_corrections():
                     raise ValueError("Invalid Delaware correction docket")
                 if date.fromisoformat(identity["date"]).isoformat() != identity["date"]:
                     raise ValueError("Invalid Delaware correction date")
-        return packet["corrections"]
+        return corrections
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
         raise InvalidDocumentError("Could not verify Delaware catalogue corrections") from exc
 

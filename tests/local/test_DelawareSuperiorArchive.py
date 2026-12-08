@@ -335,7 +335,7 @@ class CatalogueCorrectionTest(IsolatedAsyncioTestCase):
             path.write_text(json.dumps(packet))
             details = SimpleNamespace(st_uid=0, st_mode=S_IFREG | 0o444, st_size=path.stat().st_size)
             with (patch.dict("os.environ", {"LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS": str(path)}),
-                  patch("juriscraper.opinions.united_states.state.delsuperct.os.fstat", return_value=details)):
+                  patch("juriscraper.lib.utils.os.fstat", return_value=details)):
                 self.assertEqual(read_catalogue_corrections(), site.catalogue_corrections)
                 details.st_mode |= 0o020
                 with self.assertRaises(InvalidDocumentError):
@@ -360,7 +360,7 @@ class CatalogueCorrectionTest(IsolatedAsyncioTestCase):
             path.write_text(json.dumps(packet))
             details = SimpleNamespace(st_uid=0, st_mode=S_IFREG | 0o444, st_size=path.stat().st_size)
             with (patch.dict("os.environ", {"LITIGUS_NATIVE_DE_SUPERIOR_CATALOGUE_CORRECTIONS": str(path)}),
-                  patch("juriscraper.opinions.united_states.state.delsuperct.os.fstat", return_value=details)):
+                  patch("juriscraper.lib.utils.os.fstat", return_value=details)):
                 self.assertEqual(read_catalogue_corrections(), site.catalogue_corrections)
                 self.assertEqual((await site.qualify_catalogue_case(case))["docket"], decision)
                 with self.assertRaisesRegex(InvalidDocumentError, "no longer matches"):

@@ -1,8 +1,11 @@
+import json
+import os
 import re
 import traceback
 from collections.abc import Callable, Hashable, Iterable
 from datetime import date, datetime, timedelta
 from itertools import chain, islice, tee
+from stat import S_ISREG
 from typing import Any, Protocol, TypeVar, cast
 
 from httpx import HTTPError
@@ -25,6 +28,24 @@ from .string_utils import (
 )
 
 logger = make_default_logger()
+
+
+def read_catalogue_correction_packet(path: str) -> dict:
+    """Load a reviewed public-source correction packet from a protected file."""
+    with open(
+        path, encoding="utf-8",
+        opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK),
+    ) as source:
+        details = os.fstat(source.fileno())
+        if (
+            details.st_uid != 0 or details.st_mode & 0o022
+            or not S_ISREG(details.st_mode) or details.st_size > 1024 * 1024
+        ):
+            raise ValueError("Invalid correction file ownership or type")
+        packet = json.load(source)
+    if packet["schema_version"] != 1 or not isinstance(packet["corrections"], dict):
+        raise ValueError("Unrecognized catalogue correction format")
+    return packet["corrections"]
 
 
 def sanity_check_dates(
