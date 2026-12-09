@@ -95,6 +95,30 @@ class LycomingOriginalTests(TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
             lycoming.document_identifiers(conflict, FILED, JUDGE)
 
+    def test_civil_caption_recognizes_equity_and_mandamus(self):
+        for division in ("- EQUITY", "– IN EQUITY", "- MANDAMUS"):
+            with self.subTest(division=division):
+                text = (
+                    HEADER + "Plaintiff : No. 21-00,967\n"
+                    f"v.        : CIVIL ACTION {division}\n"
+                    "Defendant : No. 21-01065\n"
+                    "OPINION\n" + ORDER
+                )
+                self.assertEqual(
+                    lycoming.document_identifiers(text, FILED, JUDGE),
+                    ("CV-21-00967, CV-21-01065", FILED),
+                )
+
+    def test_civil_caption_ignores_equity_or_mandamus_outside_the_division_field(self):
+        for document in (
+            "Case : No. 21-00,967\nCIVIL ACTION - EQUITY COMPLAINT\nOPINION\n",
+            "Case : No. 21-00,967\nOPINION\nCIVIL ACTION - MANDAMUS\n",
+            "Case : No. 21-00,967\nMOTION FOR MANDAMUS\nOPINION\n",
+        ):
+            with self.subTest(document=document):
+                with self.assertRaisesRegex(InvalidDocumentError, "bounded docket identity"):
+                    lycoming.document_identifiers(HEADER + document + ORDER, FILED, JUDGE)
+
     def test_civil_caption_keeps_an_existing_explicit_docket_for_the_same_identity(self):
         text = (
             HEADER + "Plaintiff : No. 2021-00967\n"

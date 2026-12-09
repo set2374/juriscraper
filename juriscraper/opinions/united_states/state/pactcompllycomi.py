@@ -35,7 +35,7 @@ DOCKET_FIELD = re.compile(
 )
 CIVIL_CAPTION = re.compile(
     r"(?:^[ \t]*|[:|][ \t]*|[ \t]{3,})CIVIL[ \t]+ACTION"
-    r"(?:[ \t-]+LAW)?[ \t:|]*$",
+    r"(?:[ \t-]+(?:LAW|(?:IN[ \t]+)?EQUITY|MANDAMUS))?[ \t:|]*$",
     re.I | re.M,
 )
 CRIMINAL_CAPTION = re.compile(
