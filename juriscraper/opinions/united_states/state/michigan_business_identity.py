@@ -142,28 +142,49 @@ def court_from_header(header):
     return circuit if circuit in CIRCUITS else None
 
 
-def has_publisher_date(front, tail_pages, when, county):
+def has_publisher_date(front, header, tail_pages, when, county, *, archive_layouts=False):
     month = when.strftime("%B")
     abbreviated = when.strftime("%b")
     word = rf"(?:{month}|{abbreviated}\.?)"
     day, month_number, year = when.day, when.month, when.year
     # Whitespace is common between digits and slashes in signed PDF layers.
     numeral = rf"\b0?{month_number}\s*[/.-]\s*0?{day}\s*[/.-]\s*(?:{year}|{year % 100:02})\b"
-    name = rf"\b(?:{word}\s+0?{day}(?:[ \t]*,)?\s+{year}|0?{day}(?:st|nd|rd|th)?\s+day\s+(?:of\s+)?{word},?\s+{year})\b"
-    exact = rf"(?:{numeral}|{name})"
+    date_comma = r"(?:[ \t]*,)?"
+    name = (
+        rf"\b(?:{word}\s+0?{day}{date_comma}\s+{year}|"
+        rf"0?{day}(?:st|nd|rd|th)?\s+day\s+(?:of\s+)?{word}"
+        rf"{date_comma if archive_layouts else ',?'}\s+{year})\b"
+    )
+    parenthetical = rf"\({word}[ \t]+0?{day}\)[ \t]*,[ \t]*{year}\b"
+    exact = rf"(?:{numeral}|{name}|{parenthetical})" if archive_layouts else rf"(?:{numeral}|{name})"
     stamp = rf"(?m)^[ \t]*(?:FILED|ENTERED)\b[^\n]{{0,120}}(?i:{exact})"
-    stamped = "\n".join(front.splitlines()[:38])
+    stamped = "\n".join(header.splitlines()[:38])
+    electronic_time = r"[ \t]+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?[ \t]+(?:AM|PM)"
     split_stamp = (
-        rf"(?m)^[ \t]*FILED by [A-Z][^\n]{{0,55}} County (?:Circuit|Trial) Court[^\n]{{0,90}}\n"
-        rf"(?:[ \t]{{12,}}[^\n]{{1,140}}\n)?[ \t]*(?i:{numeral})[ \t]+"
-        rf"[0-9]{{1,2}}:[0-9]{{2}}(?::[0-9]{{2}})?[ \t]+(?:AM|PM)\b"
+        rf"(?mi)^[ \t]*FILED by {re.escape(county)} County (?:Circuit|Trial) Court[^\n]{{0,90}}\n"
+        rf"(?:[ \t]{{12,}}[^\n]{{1,140}}\n)?[ \t]*{numeral}"
+        rf"(?:{electronic_time}){'?' if archive_layouts else ''}[ \t]*$"
     )
     county_stamp = (
         rf"(?m)^[ \t]*RECEIVED AND FILED [A-Z][A-Z \t.']{{2,35}}\n"
         rf"[ \t]*COUNTY CIRCUIT COURT[ -]*\n[ \t]*(?i:{numeral})[ \t]*$"
     )
+    circuit = next(number for number, name in CIRCUITS.items() if name == county)
+    spaced_day = r"[ \t]*".join(str(day))
+    # The received-filing stamp occupies its own column on stamped captions.
+    # The date may share a line with a caption fragment on its left.
+    received_stamp = (
+        rf"(?mi)^[ \t]{{12,}}RE(?:CEIVED|[CD]['’]D)[ \t]*(?:AND|&)[ \t]*FILED[ \t]*\n"
+        rf"(?:[^\n]{{0,180}}\n){{0,3}}?"
+        rf"^[^\n]{{0,150}}[ \t]{{8,}}{word}[ \t]+0?{spaced_day}[ \t]+{year}[ \t]*\n"
+        rf"[ \t]{{12,}}HON\.[ \t]+[^\n]{{3,75}}\n"
+        rf"^[^\n]{{0,130}}[ \t]{{8,}}{circuit}(?:st|nd|rd|th)[ \t]+CIRCUIT[ \t]+COURT[ \t]*$"
+    )
     official_stamp = any(re.search(pattern, stamped) for pattern in (stamp, split_stamp, county_stamp))
-    recital = rf"(?is)\bat\s+a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
+    if archive_layouts:
+        official_stamp = official_stamp or re.search(received_stamp, stamped)
+    separator = r"\s*" if archive_layouts else r"\s+"
+    recital = rf"(?is)\bat{separator}a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     # The Trial Court session template can contain broken word spacing and
     # misread superscripts in its OCR layer. Keep its county and date exact.
     split_county = r"[ \t]*".join(map(re.escape, county))
@@ -171,7 +192,7 @@ def has_publisher_date(front, tail_pages, when, county):
         rf"(?im)^[ \t]*(?:at[ \t]+|/\\t[ \t]*)a[ \t]+sess[ \t]*ion[ \t]+of[ \t]+th[ \t]*e[ \t]+"
         rf"{split_county}[ \t]+County[ \t]+Trial[ \t]+Court[,.;]?[ \t]+he[ \t]*ld[ \t]*\n"
         rf"[ \t]*on[ \t]+the[ \t]+0?{day}(?:st|nd|rd|th|[ \t]*['’](?:\"|[ \t]+1))?"
-        rf"[ \t]+(?:day|clay)[ \t]+of[ \t]+{word},?[ \t]+{year}\b"
+        rf"[ \t]+(?:day|clay)[ \t]+of[ \t]+{word}{date_comma if archive_layouts else ',?'}[ \t]+{year}\b"
     )
     header_date = rf"(?im)^\s*(?:dated\b|date\s*:)[^\n]{{0,40}}{exact}"
     signature = re.compile(r"(?:/s/|\b(?:circuit|business)\s+(?:court\s+)?judge\b)", re.I)
@@ -181,6 +202,8 @@ def has_publisher_date(front, tail_pages, when, county):
         rf"[ \t]*(?:date[ \t]{{3,}})?[A-Z][^\n]{{0,85}}\(P[0-9]{{4,6}}\)[ \t]*\n"
         rf"[ \t]*{re.escape(county)}[ \t]+County[ \t]+(?:Trial|Business)[ \t]+Court\b"
     )
+    titled_judge = re.compile(r"\b(?:h?onorable|hon\.)[ \t]+([a-z][a-z.'’-]*(?:[ \t]+[a-z][a-z.'’-]*){1,3})", re.I)
+    cover_judges = {" ".join(name.casefold().split()) for name in titled_judge.findall(stamped)}
     signed_day = False
     for page in tail_pages:
         if titled_signature.search(page[-4200:]):
@@ -191,6 +214,13 @@ def has_publisher_date(front, tail_pages, when, county):
                 signed_day = True
             if re.search(header_date, line) and re.search(r"\bHon(?:orable)?\.?[ \t]+[A-Z]", line):
                 signed_day = True
+            if archive_layouts and re.search(header_date, line):
+                closing_judges = {
+                    " ".join(name.casefold().split())
+                    for name in titled_judge.findall("\n".join(lines[index : index + 3]))
+                }
+                if closing_judges & cover_judges:
+                    signed_day = True
             if standalone.fullmatch(line) or re.search(header_date, line):
                 neighbours = lines[max(0, index - 2):index + 3]
                 if any(signature.search(neighbour) for neighbour in neighbours):
@@ -199,23 +229,30 @@ def has_publisher_date(front, tail_pages, when, county):
         official_stamp
         or re.search(recital, front)
         or re.search(trial_court_recital, "\n".join(front.splitlines()[:65]))
-        or re.search(header_date, "\n".join(front.splitlines()[:24]))
+        or re.search(header_date, "\n".join(header.splitlines()[:24]))
         or signed_day
     )
 
 
-def filing_date(front, tail_pages, listed, county):
+def filing_date(front, header, tail_pages, listed, county):
     """Bind a verified original date to a later public catalogue entry."""
     if not isinstance(listed, date):
         raise InvalidDocumentError("Michigan original has no catalogue date to verify")
-    if has_publisher_date(front, tail_pages, listed, county):
-        return listed
-
     candidates = [listed - timedelta(days=delay) for delay in range(1, MAX_CATALOGUE_LAG_DAYS + 1)]
-    verified = [day for day in candidates if has_publisher_date(front, tail_pages, day, county)]
-    if len(verified) != 1:
-        raise InvalidDocumentError("Michigan original lacks a unique matching issue or filing date")
-    return verified[0]
+    # Preserve the date already supported by the standard court templates.
+    # An additional clerk stamp can reflect later filing of a signed decision.
+    for archive_layouts in (False, True):
+        if has_publisher_date(front, header, tail_pages, listed, county, archive_layouts=archive_layouts):
+            return listed
+        verified = [
+            day for day in candidates
+            if has_publisher_date(front, header, tail_pages, day, county, archive_layouts=archive_layouts)
+        ]
+        if len(verified) == 1:
+            return verified[0]
+        if len(verified) > 1:
+            break
+    raise InvalidDocumentError("Michigan original lacks a unique matching issue or filing date")
 
 
 def identify_original(row, text):
@@ -248,7 +285,7 @@ def identify_original(row, text):
     if len(document) > len(expected) and re.search(r"\bconsolidated (?:with|cases?)\b", header, re.I):
         expected.update(document)
 
-    when = filing_date(front, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit])
+    when = filing_date(front, header, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit])
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
     docket = ", ".join(next(iter(spellings)) for key, spellings in document.items() if key in expected)

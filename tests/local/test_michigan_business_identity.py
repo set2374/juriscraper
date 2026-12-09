@@ -193,3 +193,58 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
     def test_label_and_serial_spacing_in_pdf_text(self):
         text = TITLE.replace("Case No. 26-000173-CB", "Case N0: 26-000 173-CB")
         self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
+
+    def test_split_electronic_stamp_accepts_date_without_a_time(self):
+        title = TITLE.replace("OAKLAND", "MACOMB")
+        row = listing("c16-2026-000173-cb.pdf", circuit=16)
+        stamp = (
+            "FILED by Macomb County Circuit Court               2026-000173-CB\n"
+            "                                              EXAMPLE V SAMPLE\n"
+            "      11/20/2026\n"
+        )
+        self.assertEqual(identify_original(row, stamp + title).filed, FILED)
+        for unbound in (stamp.replace("Macomb", "Oakland"), stamp.replace("11/20", "11/21")):
+            with self.subTest(stamp=unbound), self.assertRaises(InvalidDocumentError):
+                identify_original(row, unbound + title)
+
+    def test_received_filing_stamp_binds_date_to_the_verified_circuit(self):
+        title = TITLE.replace("OAKLAND", "KENT")
+        row = listing("c17-2026-000173-cb.pdf", circuit=17)
+        stamp = (
+            "                                         RED'D & FILED\n"
+            "Party in caption,\n"
+            "         Defendant,                      NOV 2 0 2026\n"
+            "                                         HON. ALEX SAMPLE\n"
+            "                                         17TH CIRCUIT COURT\n"
+        )
+        self.assertEqual(identify_original(row, title + stamp).filed, FILED)
+        for unbound in (stamp.replace("17TH", "16TH"), stamp.replace("NOV 2 0", "NOV 2 1"),
+                        stamp.replace("RED'D & FILED", "LODGED BY COUNSEL")):
+            with self.subTest(stamp=unbound), self.assertRaises(InvalidDocumentError):
+                identify_original(row, title + unbound)
+
+    def test_dated_closing_block_requires_the_same_named_cover_judge(self):
+        title = TITLE + "Hon. Alex R. Sample\n"
+        closing = "\fIT IS ORDERED.\nDated: November 20, 2026\nat Pontiac, Michigan.     onorable Alex R. Sample"
+        self.assertEqual(identify_original(listing(), title + closing).filed, FILED)
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), title + closing.replace("Alex R. Sample", "Taylor A. Other"))
+
+    def test_session_date_keeps_court_context_with_layout_punctuation(self):
+        templates = (
+            "At a session of said Court on this 20 day of November       , 2026.\nPRESENT: HON. SAMPLE JUDGE",
+            "At a session of said Court held on Founders Day (November 20), 2026.\nPRESENT: HON. SAMPLE JUDGE",
+            "Ata session of said Court held on\n11/20/2026\nPRESENT: HON. SAMPLE JUDGE",
+        )
+        for recital in templates:
+            with self.subTest(recital=recital):
+                self.assertEqual(identify_original(listing(), TITLE + recital).filed, FILED)
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), TITLE + "A party testified on Founders Day (November 20), 2026.")
+
+    def test_additional_clerk_stamp_preserves_the_known_decision_date(self):
+        title = TITLE.replace("OAKLAND", "MACOMB")
+        row = listing("c16-2026-000173-cb.pdf", circuit=16)
+        stamp = "FILED by Macomb County Circuit Court        2026-000173-CB\n     11/20/2026\n"
+        older = RECITAL.replace("Oakland", "Macomb").replace("20th", "19th")
+        self.assertEqual(identify_original(row, stamp + title + older).filed, date(2026, 11, 19))
