@@ -8,6 +8,9 @@ from juriscraper.OpinionSite import OpinionSite
 
 
 class Site(OpinionSite):
+    # An older decision can be added to this rolling register after its filing day.
+    recheck_all_published_documents = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.url = "http://www2.ca3.uscourts.gov/recentop/week/recprec.htm"
