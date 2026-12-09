@@ -80,6 +80,17 @@ class SeventhCircuitDispositionTests(unittest.TestCase):
         rows = self.parsed_cases(ca7, (link(kind="fnOp"), "26-1001", PUBLISHED))
         self.assertEqual((rows[0]["date"], rows[0]["status"]), (PUBLISHED, "Published"))
 
+    def test_combined_author_role_does_not_abort_disposition_feed(self):
+        final_opinion = link(kind="fnOp", role="condis")
+        disposition = link(docket="26-1002")
+        rows = self.parsed_cases(
+            ca7_u,
+            (final_opinion, "26-1001", PUBLISHED),
+            (disposition, "26-1002", PUBLISHED),
+        )
+        self.assertEqual([row["url"] for row in rows], [disposition])
+        self.assertFalse(ca7_u.Site().archive_contains_url(final_opinion))
+
     def test_upload_a_day_after_filing_retains_decision_date(self):
         rows = self.parsed_cases(ca7_u, (link(), "26-1001", "Fri, 04 Dec 2026 08:00:00 CST"))
         self.assertEqual(rows[0]["date"], date(2026, 12, 3))
@@ -97,6 +108,7 @@ class SeventhCircuitDispositionTests(unittest.TestCase):
             ((link(), "26-1001", "Wed, 02 Dec 2026 14:00:00 CST"),),
             ((link(), "26-1001", ""),),
             ((link(kind="newType"), "26-1001", PUBLISHED),),
+            ((link(role="newRole"), "26-1001", PUBLISHED),),
         ):
             with self.subTest(entries=entries), self.assertRaises(ValueError):
                 self.parsed_cases(ca7_u, *entries)
