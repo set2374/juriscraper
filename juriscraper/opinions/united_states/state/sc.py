@@ -51,6 +51,7 @@ class Site(OpinionSiteLinear):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
+        self.publisher_original_hold_count = 0
         self.make_backscrape_iterable(kwargs)
         self.url = self.make_url_from_date(date.today())
         if self.opinion_status == "published-opinions":
@@ -78,13 +79,27 @@ class Site(OpinionSiteLinear):
                 # Unpublished opinions don't have a summary
                 summary = ""
 
-            url = row.xpath(".//a[contains(@class,'download-link')]/@href")[0]
+            urls = row.xpath(
+                ".//a[contains(@class,'download-link')]/@href[normalize-space()]"
+            )
+            if not urls:
+                if self.court != "supreme-court" or self.status != "Published":
+                    raise ValueError(f"Missing opinion download for {docket}")
+                # Advance notices use the published-opinion row before release.
+                self.publisher_original_hold_count += 1
+                logger.warning(
+                    "Opinion %s listed on %s without a publisher download",
+                    docket,
+                    date_filed,
+                )
+                continue
+
             self.cases.append(
                 {
                     "docket": docket,
                     "name": name,
                     "summary": summary,
-                    "url": url,
+                    "url": urls[0],
                     "date": date_filed,
                 }
             )
