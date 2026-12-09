@@ -83,11 +83,12 @@ ORDER_DATE = re.compile(
     r"[ \t]+day[ \t]+of[ \t]+([A-Z]+),?[ \t]+(20\d{2})\b",
     re.I | re.M,
 )
+SIGNED_DATE = r"\d{1,2}/\d{1,2}/(?:19|20)?\d{2}|[A-Z]+[ \t]+\d{1,2},[ \t]+(?:19|20)\d{2}"
 SIGNATURE = re.compile(
-    r"^[ \t]*(?:DATE:[ \t]*(?P<date>\d{1,2}/\d{1,2}/(?:19|20)?\d{2}"
-    r"|[A-Z]+[ \t]+\d{1,2},[ \t]+(?:19|20)\d{2})[ \t]{2,})?BY THE COURT\b[,:]?",
+    rf"^[ \t]*(?:DATE:[ \t]*(?P<date>{SIGNED_DATE})[ \t]{{2,}})?BY THE COURT\b[,:]?",
     re.I | re.M,
 )
+SIGNATURE_DATE_LABEL = re.compile(rf"DATE:[ \t]*(?P<date>{SIGNED_DATE})", re.I)
 DISPOSITION_DOCKETS = re.compile(
     rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?"
     rf"(?:[ \t]*:\s*|\s+)"
@@ -110,6 +111,24 @@ POSTED = re.compile(r"\(Posted: ([A-Za-z]+ \d{1,2})(?:st|nd|rd|th) (20\d{2})\)")
 def canonical_docket(value):
     docket = re.sub(r"[ \t-]+", "-", value.upper().replace(",", ""))
     return re.sub(r"^(CR|CV|SA)(?=\d)", r"\1-", docket)
+
+
+def signature_block_date(text, signer):
+    """Read an adjacent Date field tied to the issuing judge's printed signature."""
+    lines = [line.strip() for line in text[:500].splitlines()[:12]
+             if line.strip(" \t_")]
+    if not lines:
+        return None
+    labelled = SIGNATURE_DATE_LABEL.match(lines[0])
+    if labelled:
+        suffix = lines[0][labelled.end():]
+        if re.match(r"_*(?:[ \t]{2,}|\t)", suffix) and signer.fullmatch(suffix.strip(" \t_")):
+            return labelled["date"]
+    if len(lines) >= 2 and signer.fullmatch(lines[0]):
+        labelled = SIGNATURE_DATE_LABEL.fullmatch(lines[1].rstrip(" \t_"))
+        if labelled:
+            return labelled["date"]
+    return None
 
 
 def document_identifiers(text, listed, judge):
@@ -183,13 +202,21 @@ def document_identifiers(text, listed, judge):
     signatures = list(SIGNATURE.finditer(text))
     if not signatures:
         raise InvalidDocumentError("Lycoming original lacks a court signature block")
+    signer_name = r"[ \t]+".join(re.escape(part) for part in judge.split())
+    printed_signer = re.compile(
+        rf"(?:HON\.[ \t]+)?{signer_name}[ \t]*,?[ \t]+(?:JUDGE|(?:P\.)?J\.)", re.I
+    )
+    signature_dates = [signature["date"] for signature in signatures]
+    signature_dates.extend(
+        signature_block_date(text[signature.end():signature.end() + 500], printed_signer)
+        for signature in signatures
+    )
     try:
         dates = {
             datetime.strptime(f"{day} {month} {year}", "%d %B %Y").date()
             for day, month, year in (order.groups() for order in dated_orders)
         }
-        for signature in signatures:
-            value = signature.group("date")
+        for value in signature_dates:
             if value is None:
                 continue
             value = " ".join(value.split())

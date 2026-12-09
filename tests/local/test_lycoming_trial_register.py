@@ -260,6 +260,43 @@ class LycomingOriginalTests(TestCase):
                 self.assertEqual(lycoming.document_identifiers(original + signed, FILED, JUDGE),
                                  ("CP-41-CR-0000429-2024", FILED))
 
+    def test_date_field_matches_the_issuer_within_the_printed_signature_block(self):
+        original = HEADER + "No. CP-41-CR-0000429-2024\nOPINION\nFindings.\nBY THE COURT,\n"
+        for signed in (
+            f"\n\nDATE: June 26, 2026              {JUDGE}, Judge\n",
+            f"\n\n___________________\n{JUDGE}, Judge\nDate: June 26, 2026\n",
+            f"\n\n{JUDGE}, Judge\n\n\nDate: 06/26/2026________\n",
+        ):
+            with self.subTest(signed=signed):
+                self.assertEqual(
+                    lycoming.document_identifiers(original + signed, FILED, JUDGE),
+                    ("CP-41-CR-0000429-2024", FILED),
+                )
+
+    def test_date_field_in_other_material_cannot_date_a_blank_order(self):
+        original = HEADER + "NO. CR-377-2025\nOPINION\nAND NOW, this ____ day of June, 2026.\n"
+        for signed in (
+            "BY THE COURT,\nDATE: June 26, 2026     Ryan M. Sample, Judge\n",
+            f"BY THE COURT,\n{JUDGE}, Judge\ncc: Clerk\nDate: June 26, 2026\n",
+            f"BY THE COURT,\n{JUDGE}, Judge\nDate: ______\n",
+            f"BY THE COURT,\n{JUDGE}, Judge\n" + "\n" * 12 + "Date: June 26, 2026\n",
+            f"DATE: June 26, 2026\nBY THE COURT,\n{JUDGE}, Judge\n",
+            f"BY THE COURT,\nDATE: June 26, 2026 {JUDGE}, Judge\n",
+        ):
+            with self.subTest(signed=signed), self.assertRaisesRegex(
+                InvalidDocumentError, "written order date"
+            ):
+                lycoming.document_identifiers(original + signed, FILED, JUDGE)
+
+    def test_adjacent_date_must_agree_with_the_operative_order_and_publisher(self):
+        original = HEADER + "NO. CR-377-2025\nOPINION\n"
+        signed = f"BY THE COURT,\n{JUDGE}, Judge\nDate: June 27, 2026\n"
+        with self.assertRaisesRegex(InvalidDocumentError, "written order date"):
+            lycoming.document_identifiers(original + signed, FILED, JUDGE)
+        original += "AND NOW, this 26th day of June 2026.\n"
+        with self.assertRaisesRegex(InvalidDocumentError, "written order date"):
+            lycoming.document_identifiers(original + signed, FILED + timedelta(days=1), JUDGE)
+
     def test_signature_date_requires_agreement_with_other_signed_dates(self):
         original = HEADER + "NO. CR-377-2025\nOPINION\n"
         dated = ORDER.replace("By the Court", "DATE: 6/27/26     By the Court")
