@@ -16,3 +16,22 @@ Root-Cause Review:
 - Fix strategy: Preserve the source cursor invariant by advancing through the public endpoint using only its advertised continuation parameters. Check sequential ranges, dates and original identities, and retain the visit-window and pacing limits. Stop on a publisher challenge on the landing page before issuing a search request.
 - Regression test: The unit test suite in `tests/local/test_minnesota_archive_pagination.py` covers a 24-decision release spanning three pages, date boundaries, explicit archive ranges, invalid cursors, repeating originals, a challenge on the landing page, and a window that closes between pages.
 - Blast radius: The shared Minnesota list parser changes. The native repository pin can be reverted without changing the opinion database schema, refresh checkpoints, provider watermarks, or the existing source registry.
+
+## Live continuation on December 9 UTC
+
+Native-Code-First Review:
+- Need: Follow the next link emitted by the live nonprecedential archive at the publisher's required pace.
+- Search: Reviewed the captured publisher HTML, the existing cursor parser, and the shared `add_delay` helper.
+- Native option: Parse the outer URL with the standard-library parser and keep using the native downloader and delay helper.
+- Gap: The restored parser required a query-only link. The live page used an absolute URL to the same endpoint. The helper's random range is empty with zero deviation.
+- Decision: Accept the absolute link only for the configured public endpoint and configure a nonempty delay range with the existing five-second minimum.
+- Duplication check: The established HTTP request, robots checks, cursor verification, and issuance-date boundary still own the traversal.
+
+Root-Cause Review:
+- Symptom: The scheduled recovery indexed three precedential rulings and stopped on the first nonprecedential results page.
+- Root cause: The published next link was absolute. The next request would also have failed because the pacing helper calls `randrange` with equal bounds at zero deviation.
+- Evidence: The live response reports rows 1–10 of 331 and links to the existing `mn.gov/law-library/search/` endpoint. The standalone production capture reproduced the zero-deviation exception.
+- Scope: Allow query-only and exact endpoint links. Keep cross-origin targets, alternate paths, fragments, invalid tokens, changing totals, duplicates, and access refusals outside the acceptance path.
+- Fix strategy: Validate the outer URL before extracting its query. Use a one-second jitter so the native helper waits five or six seconds.
+- Regression test: Exercise a live absolute-link capture, both supported link forms, real native delay calculation, invalid targets, and invalid continuation evidence on EX131.
+- Blast radius: Minnesota opinion streams share this module. The native source route, PDF ingestion, writer locks, and checkpoint behavior remain in place.

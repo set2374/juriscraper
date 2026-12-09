@@ -124,7 +124,7 @@ class Site(OpinionSiteLinear):
                 return
             params = self._next_page(end)
             if not self.test_mode_enabled():
-                await add_delay(self.request_delay, deviation=0)
+                await add_delay(self.request_delay + 1, deviation=1)
             self.html = await self._download(
                 {"params": params, "follow_redirects": False}
             )
@@ -147,9 +147,15 @@ class Site(OpinionSiteLinear):
         links = self.html.xpath(
             "//a[.//span[normalize-space()='view next results']]/@href"
         )
-        if len(links) != 1 or not links[0].startswith("?url="):
+        if len(links) != 1:
             raise ValueError("Minnesota opinion result page lacks an unambiguous next link")
-        link = parse_qs(urlsplit(links[0]).query, strict_parsing=True)
+        outer = urlsplit(links[0])
+        if outer.fragment or (
+            not links[0].startswith("?url=")
+            and outer._replace(query="") != urlsplit(self.base_url)
+        ):
+            raise ValueError("Minnesota opinion next link left the public search endpoint")
+        link = parse_qs(outer.query, strict_parsing=True)
         if list(link) != ["url"] or len(link["url"]) != 1:
             raise ValueError("Minnesota opinion next link was not in the publisher format")
         # Send the public search endpoint only its own continuation token. The

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from html import escape
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 from urllib.parse import urlencode
 
 from lxml import html
@@ -67,7 +67,39 @@ class MinnesotaArchivePaginationTests(IsolatedAsyncioTestCase):
         self.assertEqual(site.cases[-1]["name"], "Court decision 24")
         self.assertEqual(site._download.await_count, 3)
         self.assertFalse(site._download.await_args_list[1].args[0]["follow_redirects"])
-        self.assertEqual(delay.await_args_list[-1].kwargs, {"deviation": 0})
+        self.assertEqual(delay.await_args_list[-1], call(site.request_delay + 1, deviation=1))
+
+    async def test_absolute_publisher_link_uses_native_pacing_and_stays_on_endpoint(self):
+        cursor = continuation(10)
+        site = self.new_site(
+            result_page(1, 10, 12, cursor=minn.Site.base_url + cursor),
+            result_page(11, 12, 12),
+        )
+        with patch(
+            "juriscraper.lib.network_utils.asyncio.sleep", new_callable=AsyncMock
+        ) as sleep:
+            await site._process_html()
+        self.assertEqual(len(site.cases), 12)
+        self.assertEqual(sleep.await_count, 2)
+        self.assertGreaterEqual(sleep.await_args_list[-1].args[0], site.request_delay)
+        continuation_request = site._download.await_args_list[-1].args[0]
+        self.assertEqual(set(continuation_request), {"params", "follow_redirects"})
+        self.assertFalse(continuation_request["follow_redirects"])
+        self.assertEqual(site.url, site.base_url)
+
+    async def test_absolute_cursor_cannot_leave_the_publisher_search_endpoint(self):
+        cursor = continuation(10)
+        for link in (
+            "https://example.com/law-library/search/" + cursor,
+            "https://mn.gov/law-library/other/" + cursor,
+            minn.Site.base_url + cursor + "#ignored",
+        ):
+            with self.subTest(link=link):
+                site = self.new_site(result_page(1, 10, 12, cursor=link))
+                with patch.object(minn, "add_delay", new_callable=AsyncMock):
+                    with self.assertRaisesRegex(ValueError, "left the public search endpoint"):
+                        await site._process_html()
+                self.assertEqual(site._download.await_count, 1)
 
     async def test_rolling_view_finishes_boundary_day_then_stops_on_older_page(self):
         boundary = PUBLICATION_DAY - timedelta(days=minn.Site.days_interval)
