@@ -11,45 +11,61 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 
-def matches_govinfo_edition(
-    official_text: str, govinfo_text: str, docket: str, filed: date
-) -> bool:
-    """Prove that a court original and a stamped GovInfo PDF have equal text."""
+def _pdf_pages(text: str) -> list[str]:
+    return text[:-1].split("\f") if text.endswith("\f") else []
+
+
+def _page_words(page: str) -> list[str]:
+    return unicodedata.normalize("NFKC", page).split()
+
+
+def _govinfo_pages(text: str, docket: str, filed: date) -> list[list[str]]:
+    """Validate every stamp before returning the text of the stamped pages."""
     docket_match = re.fullmatch(r"(\d{2})-(\d{1,5})", docket)
-    if (
-        docket_match is None
-        or not official_text.endswith("\f")
-        or not govinfo_text.endswith("\f")
-    ):
-        return False
+    pages = _pdf_pages(text)
+    if docket_match is None or not pages:
+        return []
     year, number = docket_match.groups()
-    official_pages = official_text[:-1].split("\f")
-    govinfo_pages = govinfo_text[:-1].split("\f")
-    if len(official_pages) != len(govinfo_pages):
-        return False
     stamp_pattern = re.compile(
         rf"USCA4 Appeal: {year}-0*{int(number)}[ \t]+Doc: (\d+)[ \t]+"
-        rf"Filed: {filed:%m/%d/%Y}[ \t]+Pg: (\d+) of {len(official_pages)}"
+        rf"Filed: {filed:%m/%d/%Y}[ \t]+Pg: (\d+) of {len(pages)}"
         r"[ \t]*\r?\n"
     )
     document_number = None
-    for page_number, (official_page, govinfo_page) in enumerate(
-        zip(official_pages, govinfo_pages, strict=True), 1
-    ):
-        govinfo_page = govinfo_page.lstrip()
-        stamp = stamp_pattern.match(govinfo_page)
+    words = []
+    for page_number, page in enumerate(pages, 1):
+        page = page.lstrip()
+        stamp = stamp_pattern.match(page)
         if (
             stamp is None
             or int(stamp[2]) != page_number
             or document_number not in (None, stamp[1])
         ):
-            return False
+            return []
         document_number = stamp[1]
-        official = unicodedata.normalize("NFKC", official_page).split()
-        govinfo = unicodedata.normalize("NFKC", govinfo_page[stamp.end() :]).split()
-        if official != govinfo or (page_number == 1 and not official):
-            return False
-    return True
+        words.append(_page_words(page[stamp.end() :]))
+    return words if words[0] else []
+
+
+def matches_govinfo_edition(
+    official_text: str, govinfo_text: str, docket: str, filed: date
+) -> bool:
+    """Prove that a court original and a stamped GovInfo PDF have equal text."""
+    mirror = _govinfo_pages(govinfo_text, docket, filed)
+    official = [_page_words(page) for page in _pdf_pages(official_text)]
+    return bool(mirror) and official == mirror
+
+
+def matches_govinfo_mirrors(
+    first_text: str,
+    first_docket: str,
+    second_text: str,
+    second_docket: str,
+    filed: date,
+) -> bool:
+    """Prove full-text equality between two independently stamped mirrors."""
+    first = _govinfo_pages(first_text, first_docket, filed)
+    return bool(first) and first == _govinfo_pages(second_text, second_docket, filed)
 
 
 class OfficialRecentSite(PublisherOriginalSite):

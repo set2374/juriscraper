@@ -105,3 +105,15 @@ def test_mirror_preserves_edition_and_metadata_conflicts(old, new):
     assert not ca4.matches_govinfo_edition(
         OFFICIAL, GOVINFO.replace(old, new), "25-005", date(2026, 12, 1)
     )
+
+
+def test_matches_sibling_mirrors_with_independent_filing_stamps():
+    sibling = GOVINFO.replace("25-5 Doc: 51", "25-6 Doc: 19")
+    filed = date(2026, 12, 1)
+    assert ca4.matches_govinfo_mirrors(GOVINFO, "25-00005", sibling, "25-6", filed)
+    for different in (
+        sibling.replace("So ordered.", "So reversed."),
+        sibling.replace("Pg: 2 of 2", "Pg: 1 of 2"),
+        sibling.replace("25-6 Doc:", "25-7 Doc:"),
+    ):
+        assert not ca4.matches_govinfo_mirrors(GOVINFO, "25-00005", different, "25-6", filed)
