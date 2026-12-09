@@ -94,6 +94,11 @@ def docket_key(match):
     return match[1][-2:], int("".join(match[2].split())), match[3].upper()
 
 
+def docket_spelling(match):
+    number = "-".join((match[1], "".join(match[2].split()), match[3].upper()))
+    return number + (match[4] or "").upper()
+
+
 def docket_keys(value):
     """Read all tokens of a native Michigan docket, including a local prefix."""
     keys = set()
@@ -132,9 +137,38 @@ def printed_dockets(header, county):
             ):
                 continue
             key = docket_key(match)
-            spelling = "-".join((match[1], "".join(match[2].split()), match[3].upper())) + (match[4] or "").upper()
-            spelling = (label["prefix"] or "").upper() + spelling
+            spelling = (label["prefix"] or "").upper() + docket_spelling(match)
             verified.setdefault(key, set()).add(spelling)
+    return verified
+
+
+def consolidated_caption_dockets(caption, expected):
+    """Read number-only rows in an explicitly labelled consolidation column."""
+    lines = [line for line in caption.splitlines() if line.strip()]
+    verified = {}
+
+    def number_at_column(line, column):
+        if line[column - 4 : column] != "    ":
+            return None
+        return DOCKET.fullmatch(line[column:].rstrip().removesuffix(",").rstrip())
+
+    for index, line in enumerate(lines[1:], start=1):
+        marker = re.search(r"(?i)(?<= {4})consolidated[ \t]+with:?[ \t]*$", line)
+        if marker is None:
+            continue
+        column = marker.start()
+        lead = number_at_column(lines[index - 1], column)
+        if lead is None:
+            continue
+        following = lines[index + 1 : index + 19]
+        linked = [match for line in following if (match := number_at_column(line, column))]
+        if len(linked) != 1:
+            continue
+        second, = linked
+        keys = {docket_key(lead), docket_key(second)}
+        if len(keys) == 2 and keys & expected:
+            for match in (lead, second):
+                verified.setdefault(docket_key(match), set()).add(docket_spelling(match))
     return verified
 
 
@@ -335,6 +369,9 @@ def identify_original(row, text):
 
     expected = expected_docket_keys(row.get("docket"), file_docket)
     document = printed_dockets(header, CIRCUITS[circuit])
+    if decision := DECISION_HEADING.search(header):
+        for key, spellings in consolidated_caption_dockets(header[:decision.start()], expected).items():
+            document.setdefault(key, set()).update(spellings)
     if not expected or not expected <= document.keys() or any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original lacks matching labelled case numbers")
     if len(document) > len(expected) and re.search(r"\bconsolidated (?:with|cases?)\b", header, re.I):

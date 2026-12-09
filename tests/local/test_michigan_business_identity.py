@@ -182,6 +182,28 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         resolved = identify_original(listing(), text + RECITAL)
         self.assertEqual(resolved.docket, "26-000173-CB, 26-000821-CB")
 
+    def test_consolidation_column_binds_unlabelled_caption_numbers(self):
+        column = 72
+        lead = "Other Plaintiff".ljust(column) + "26-000173-CB,\n"
+        marker = " " * column + "Consolidated with\n"
+        linked = "Other Defendant".ljust(column) + "26-000821-CB\n"
+        heading = "OPINION AND ORDER"
+        layout = lead + marker + "Defendants.\n\n" + linked
+        text = TITLE.replace(heading, layout + heading) + RECITAL
+        self.assertEqual(identify_original(listing(), text).docket, "26-000173-CB, 26-000821-CB")
+        for invalid in (
+            layout.replace("Consolidated with", "Related to"),
+            layout.replace(linked, " " + linked),
+            layout + " " * column + "26-000825-CB\n",
+        ):
+            with self.subTest(layout=invalid):
+                text = TITLE.replace(heading, invalid + heading) + RECITAL
+                self.assertEqual(identify_original(listing(), text).docket, "26-000173-CB")
+        self.assertEqual(
+            identify_original(listing(), TITLE + RECITAL + layout).docket,
+            "26-000173-CB",
+        )
+
     def test_explicit_other_county_case_is_not_added(self):
         text = TITLE.replace("OPINION AND ORDER", "CONSOLIDATED WITH:\nWayne County No. 26-000821-CB\nOPINION AND ORDER")
         self.assertEqual(identify_original(listing(), text + RECITAL).docket, "26-000173-CB")
