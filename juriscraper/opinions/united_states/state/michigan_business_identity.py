@@ -56,7 +56,7 @@ DOCKET_LABEL = re.compile(
     re.I,
 )
 CIRCUIT_HEADING = re.compile(
-    r"(?:\b([0-9]{1,2})(?:st|nd|rd|th)\s+|\b(" + "|".join(SPELLED_CIRCUITS) + r")\s+)"
+    r"(?:\b([0-9]{1,2})[ \t]*(?:st|nd|rd|th)\s+|\b(" + "|".join(SPELLED_CIRCUITS) + r")\s+)"
     r"(?:judicial\s+)?circuit\s+(?:court\b|for\s+(?:the\s+)?(?:county\b|[A-Z]))",
     re.I,
 )
@@ -139,12 +139,12 @@ def printed_dockets(header, county):
 
 
 def court_from_header(header):
-    if not re.search(r"\bstate of michigan\b", header, re.I):
+    if not re.search(r"\bstate[ \t]*of[ \t]*michigan\b", header, re.I):
         return None
     # Use the issuing-court caption above the parties. References to another
     # court later in the decision do not supply the issuing jurisdiction.
-    top = "\n".join(line.strip() for line in header.splitlines() if line.strip())
-    top = "\n".join(top.splitlines()[:12])
+    lines = [" ".join(line.split()) for line in header.splitlines() if line.strip()]
+    top = "\n".join(lines[:12])
     courts = set()
     for circuit, county in CIRCUITS.items():
         name = re.escape(county).replace(r"\.", r"\.?")
@@ -153,6 +153,9 @@ def court_from_header(header):
             rf"|\bcircuit court\b[^.\n]{{0,100}}\b{name}\s+county\b"
             rf"|\b{name}\s+county\s+(?:circuit|trial)\s+court\b)",
             top, re.I,
+        ) or re.search(
+            rf"^(?:in the )?(?:business court|circuit) for (?:the )?county of {name}\b",
+            top, re.I | re.M,
         ):
             courts.add(circuit)
     for match in CIRCUIT_HEADING.finditer(top):

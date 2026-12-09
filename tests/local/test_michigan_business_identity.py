@@ -71,6 +71,37 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         )
         self.assertEqual(identify_original(listing(), text + RECITAL).court_id, "micirct6")
 
+    def test_publisher_venue_headings_preserve_the_issuing_court(self):
+        original = "IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND"
+        for heading in (
+            "IN THE CIRCUIT         COURT FOR THE COUNTY OF OAKLAND",
+            "IN THE CIRCUIT FOR THE         COUNTY OF OAKLAND",
+            "IN THE BUSINESS COURT FOR THE COUNTY OF OAKLAND",
+            "IN THE 6 th CIRCUIT COURT FOR THE COUNTY OF OAKLAND",
+        ):
+            with self.subTest(heading=heading):
+                text = TITLE.replace("STATE OF MICHIGAN", "STATEOFMICHIGAN")
+                text = text.replace(original, heading)
+                self.assertEqual(
+                    identify_original(listing(), text + SIGNATURE),
+                    Identity("micirct6", "26-000173-CB", FILED),
+                )
+                with self.assertRaisesRegex(InvalidDocumentError, "court"):
+                    identify_original(
+                        listing(), text.replace("OAKLAND", "WAYNE") + SIGNATURE,
+                    )
+
+    def test_business_court_reference_requires_a_venue_heading(self):
+        original = "IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND"
+        for title in (
+            TITLE.replace(original, "Appeal from the Business Court for the County of Oakland"),
+            TITLE.replace("STATE OF MICHIGAN", "STATE OF OHIO"),
+            TITLE.replace(original, original + "\nIN THE 3 rd CIRCUIT COURT"),
+        ):
+            with self.subTest(title=title):
+                with self.assertRaisesRegex(InvalidDocumentError, "court"):
+                    identify_original(listing(), title + SIGNATURE)
+
     def test_recital_for_a_different_circuit_requires_review(self):
         recital = "At a session of the 44th Circuit Court, on November 20, 2026."
         with self.assertRaisesRegex(InvalidDocumentError, "court"):
