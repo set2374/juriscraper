@@ -120,6 +120,13 @@ class LycomingOriginalTests(TestCase):
             "IN THE COURT OF COMMON PLEAS FOR LYCOMING COUNTY, PENNSYLVANIA\n",
             "IN THE COURT OF COMMON PLEAS OF LYCOMING COUNTY,\n    PENNSYLVANIA\n",
             "IN THE COURT OF COMMON PLEAS OF\n    LYCOMING COUNTY,PENNSYLVANIA\n",
+            "IN THE COURT OF COMMON PLEAS OF\n    LYCOMING COUNTY, PA\n",
+            "COURT OF COMMON PLEAS, LYCOMING COUNTY, PA.\n",
+            "COMMONWEALTH OF PA,   : IN THE COURT OF COMMON PLEAS OF\n"
+            "                      : LYCOMING COUNTY, PENNSYLVANIA\n",
+            "Claimant              : IN THE COURT OF COMMON PLEAS\n\n"
+            "Respondent            : LYCOMING COUNTY,\n"
+            "                      : PA.\n",
         ):
             with self.subTest(heading=heading):
                 self.assertEqual(lycoming.document_identifiers(heading + document, FILED, JUDGE),
@@ -131,6 +138,15 @@ class LycomingOriginalTests(TestCase):
             "COURT OF COMMON PLEAS, CLINTON COUNTY, PENNSYLVANIA\n" + caption + ORDER,
             caption + HEADER + ORDER,
             "COURT OF COMMON PLEAS, LYCOMING COUNTY, PENNSYLVANIA (quoted)\n" + caption + ORDER,
+            "COURT OF COMMON PLEAS, LYCOMING COUNTY, PARKSIDE\n" + caption + ORDER,
+            "Claimant   : IN THE COURT OF COMMON PLEAS OF\n"
+            "           : CLINTON COUNTY, PA\n" + caption + ORDER,
+            "Claimant   : IN THE COURT OF COMMON PLEAS OF\n"
+            "           : LYCOMING COUNTY\n" + caption + ORDER,
+            "Claimant   : Quoted: IN THE COURT OF COMMON PLEAS OF\n"
+            "           : LYCOMING COUNTY, PA\n" + caption + ORDER,
+            caption + "Claimant : IN THE COURT OF COMMON PLEAS\n"
+            "           : LYCOMING COUNTY, PA\n" + ORDER,
         ):
             with self.subTest(document=document), self.assertRaisesRegex(InvalidDocumentError, "court heading"):
                 lycoming.document_identifiers(document, FILED, JUDGE)
@@ -147,6 +163,55 @@ class LycomingOriginalTests(TestCase):
             lycoming.document_identifiers(original.replace("case 429-2024", "case 429-2025"), FILED, JUDGE)
         with self.assertRaisesRegex(InvalidDocumentError, "another county"):
             lycoming.document_identifiers(original.replace("CP-41-CR-1596", "CP-42-CR-1596"), FILED, JUDGE)
+
+    def test_criminal_division_binds_the_printed_serial_and_year(self):
+        caption = (
+            HEADER + "COMMONWEALTH OF PENNSYLVANIA  : No. 01373-2008\n"
+            "                             : CRIMINAL DIVISION\n"
+            "                             : No. CP-41-CR-0001373-2008\n"
+            "                             : No. 516-2009\n"
+            "OPINION\n"
+        )
+        signed = ORDER.replace("By the Court", "Granted under docket no. 516-2009.\nBy the Court")
+        self.assertEqual(
+            lycoming.document_identifiers(caption + signed, FILED, JUDGE),
+            ("CP-41-CR-0001373-2008, CR-516-2009", FILED),
+        )
+        with self.assertRaisesRegex(InvalidDocumentError, "outside its caption"):
+            lycoming.document_identifiers(
+                caption + signed.replace("516-2009", "517-2009"), FILED, JUDGE,
+            )
+
+    def test_legacy_criminal_serial_requires_an_explicit_criminal_caption(self):
+        caption = HEADER + "COMMONWEALTH OF PENNSYLVANIA : No. 01373-2008\n"
+        for alternative in (
+            caption + "                     : CIVIL ACTION\n",
+            caption.replace("COMMONWEALTH OF PENNSYLVANIA", "Private Plaintiff")
+            + "                     : CRIMINAL DIVISION\n",
+            caption + "                     : CRIMINAL DIVISION (citation)\n",
+        ):
+            with self.subTest(alternative=alternative), self.assertRaisesRegex(
+                InvalidDocumentError, "bounded docket identity"
+            ):
+                lycoming.document_identifiers(alternative + "OPINION\n" + ORDER, FILED, JUDGE)
+
+        with self.assertRaisesRegex(InvalidDocumentError, "invalid criminal docket serial"):
+            lycoming.document_identifiers(
+                caption.replace("01373", "00000") + " : CRIMINAL DIVISION\nOPINION\n" + ORDER,
+                FILED, JUDGE,
+            )
+
+    def test_criminal_docket_family_preserves_lycoming_county_serial_and_year(self):
+        pattern = lycoming.Site.publisher_docket_family("CR-1373-2008").replace("[[:space:]", "[\\s")
+        for spelling in ("CP-41-CR-0001373-2008", "CR-01373-2008"):
+            with self.subTest(spelling=spelling):
+                self.assertRegex(spelling, pattern)
+        for spelling in (
+            "CP-40-CR-0001373-2008", "1373-2008", "CR-1373-2009",
+            "CR-13739-2008", "CV-1373-2008",
+        ):
+            with self.subTest(spelling=spelling):
+                self.assertNotRegex(spelling, pattern)
 
     def test_labeled_civil_docket_can_follow_a_colon(self):
         original = HEADER + "Parties    : DOCKET NO.: 2023-01345\nOPINION\n" + ORDER

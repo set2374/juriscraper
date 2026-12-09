@@ -7,10 +7,20 @@ from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.string_utils import normalize_dashes
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
+STATE_LINE = r"(?:PENNSYLVANIA|PA)[ \t]*\.?[ \t]*"
 COURT_HEADER = re.compile(
     r"^[ \t]*(?:IN\s+THE\s+)?COURT\s+OF\s+COMMON\s+PLEAS"
     r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*)LYCOMING\s+COUNTY"
-    r"(?:[ \t]*,\s*|\s+)PENNSYLVANIA[ \t]*\.?[ \t]*$",
+    rf"(?:[ \t]*,\s*|\s+){STATE_LINE}$",
+    re.I | re.M,
+)
+CAPTION_COLUMN = r"^[ \t]*(?:[^\n:]{1,80}[ \t]+)?:[ \t]+"
+CAPTION_GAP = r"(?:[ \t]*\n){0,2}"
+COURT_COLUMN_HEADER = re.compile(
+    rf"{CAPTION_COLUMN}(?:IN[ \t]+THE[ \t]+)?COURT[ \t]+OF[ \t]+COMMON[ \t]+PLEAS"
+    rf"(?:[ \t]+(?:OF|FOR))?[ \t]*\n{CAPTION_GAP}"
+    rf"{CAPTION_COLUMN}LYCOMING[ \t]+COUNTY[ \t]*,?"
+    rf"(?:[ \t]+|[ \t]*\n{CAPTION_GAP}{CAPTION_COLUMN}){STATE_LINE}$",
     re.I | re.M,
 )
 STATE_CRIMINAL = r"CP[ \t-]+\d{2}[ \t-]+CR[ \t-]+\d{1,7}[ \t-]+20\d{2}"
@@ -27,6 +37,24 @@ CIVIL_CAPTION = re.compile(
     r"(?:^[ \t]*|[:|][ \t]*|[ \t]{3,})CIVIL[ \t]+ACTION"
     r"(?:[ \t-]+LAW)?[ \t:|]*$",
     re.I | re.M,
+)
+CRIMINAL_CAPTION = re.compile(
+    r"(?:^[ \t]*|[:|][ \t]*|[ \t]{3,})CRIMINAL[ \t]+(?:DIVISION|ACTION)[ \t:|]*$",
+    re.I | re.M,
+)
+COMMONWEALTH_CAPTION = re.compile(
+    r"^[ \t]*COMMONWEALTH(?:[ \t]+OF[ \t]+(?:PENNSYLVANIA|PA\.?))?[ \t]*,?"
+    r"[ \t]*(?::|$)",
+    re.I | re.M,
+)
+LEGACY_CRIMINAL_NUMBER = r"(\d{1,6})[ \t-]+(20\d{2})(?![\w-])"
+LEGACY_CRIMINAL_FIELD = re.compile(
+    rf"\bNos?[ \t]*\.*[ \t]*:?[ \t]*{LEGACY_CRIMINAL_NUMBER}", re.I
+)
+LEGACY_CRIMINAL_DISPOSITION = re.compile(
+    rf"\b(?:under|with\s+respect\s+to|as\s+to)\s+(?:the\s+)?docket\s+nos?\.?"
+    rf"(?:[ \t]*:\s*|\s+){LEGACY_CRIMINAL_NUMBER}",
+    re.I,
 )
 SHORT_CIVIL_NUMBER = r"([0-9]{2})[ \t]*-[ \t]*([0-9]{1,3},[0-9]{3}|[0-9]{2,6})(?![\w,-])"
 SHORT_CIVIL_FIELD = re.compile(rf"\bNos?[ \t]*\.*[ \t]*:?[ \t]*{SHORT_CIVIL_NUMBER}", re.I)
@@ -93,12 +121,33 @@ def document_identifiers(text, listed, judge):
     if not boundary:
         raise InvalidDocumentError("Lycoming document caption is indeterminate")
     caption = cover[:boundary.start()]
-    if not COURT_HEADER.search(caption[:1200]):
+    heading = caption[:1200]
+    if not (COURT_HEADER.search(heading) or COURT_COLUMN_HEADER.search(heading)):
         raise InvalidDocumentError("Lycoming original has an indeterminate court heading")
 
     numbers = {}
     for marked, unmarked in DOCKET_FIELD.findall(caption):
         numbers.setdefault(canonical_docket(marked or unmarked), None)
+    legacy_criminal = (
+        LEGACY_CRIMINAL_FIELD.findall(caption)
+        if CRIMINAL_CAPTION.search(caption) and COMMONWEALTH_CAPTION.search(caption)
+        else ()
+    )
+    if legacy_criminal:
+        if CIVIL_CAPTION.search(caption) or any(
+            number.startswith(("CV-", "SA-", "OC-")) for number in numbers
+        ):
+            raise InvalidDocumentError("Lycoming caption mixes civil and criminal docket identities")
+        existing_criminal = {
+            (int(match[1]), match[2]) for number in numbers
+            if (match := CRIMINAL_KEY.fullmatch(number))
+        }
+        for serial, year in legacy_criminal:
+            if int(serial) == 0:
+                raise InvalidDocumentError("Lycoming caption has an invalid criminal docket serial")
+            if (int(serial), year) not in existing_criminal and f"{serial}-{year}" not in numbers:
+                numbers[f"CR-{int(serial)}-{year}"] = None
+                existing_criminal.add((int(serial), year))
     short_civil = SHORT_CIVIL_FIELD.findall(caption) if CIVIL_CAPTION.search(caption) else ()
     if short_civil:
         if any(number.startswith(("CP-", "CR-", "SA-")) for number in numbers):
@@ -171,6 +220,12 @@ def document_identifiers(text, listed, judge):
                 if not (match := CIVIL_KEY.fullmatch(number))
                 or (match[1], int(match[2])) not in existing_civil
             }
+        if legacy_criminal:
+            unmatched = {
+                number for number in unmatched
+                if not (match := CRIMINAL_KEY.fullmatch(number))
+                or (int(match[1]), match[2]) not in existing_criminal
+            }
         if unmatched:
             raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     if short_civil and any(
@@ -186,6 +241,11 @@ def document_identifiers(text, listed, judge):
     if criminal_keys and any(
         (int(serial), year) not in criminal_keys
         for serial, year in SHORT_DISPOSITION_CASE.findall(disposition)
+    ):
+        raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
+    if legacy_criminal and any(
+        (int(serial), year) not in criminal_keys and f"{serial}-{year}" not in numbers
+        for serial, year in LEGACY_CRIMINAL_DISPOSITION.findall(disposition)
     ):
         raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     signature_start = signatures[-1].end()
@@ -292,6 +352,12 @@ class Site(PublisherOriginalSite):
                 county, year, serial = match.groups()
                 alternatives.append(
                     rf"OC[[:space:]-]+{county}[[:space:]-]+{year}[[:space:]-]+0*{int(serial)}"
+                )
+            elif match := CRIMINAL_KEY.fullmatch(part):
+                serial, year = match.groups()
+                alternatives.append(
+                    rf"(?:CP[[:space:]-]*41[[:space:]-]*)?CR[[:space:]-]*"
+                    rf"0*{int(serial)}[[:space:]-]+{year}"
                 )
         if not alternatives:
             return exact
