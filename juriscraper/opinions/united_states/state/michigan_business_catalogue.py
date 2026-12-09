@@ -184,6 +184,24 @@ class Site(PublisherOriginalSite):
             return False
         return bool(expected and expected == docket_keys(docket))
 
+    def publisher_checkpoint_matches_consolidated_source(self, url, docket, filed, text):
+        """Recheck the printed caption when a consolidated decision has extra dockets."""
+        row = self._listings.get(url)
+        if row is None:
+            return False
+        try:
+            original = identify_original(row, text)
+        except InvalidDocumentError:
+            return False
+        numbers = docket_keys(docket)
+        return (
+            len(numbers) > 1
+            and docket_keys(original.docket) == numbers
+            and original.filed == filed
+            and self.court_id == self.circuit_source_id(row["circuit"])
+            and original.court_id == f"micirct{row['circuit']}"
+        )
+
     def archive_contains_url(self, url):
         return isinstance(url, str) and url.startswith(ORIGIN + "/") and document_url(url[len(ORIGIN):]) == url
 
