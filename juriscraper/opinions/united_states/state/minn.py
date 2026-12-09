@@ -8,14 +8,17 @@
 
 # 2024-08-09: update and implement backscraper, grossir
 
+import os
 import re
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from typing_extensions import override
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.exceptions import BotChallengeError
+from juriscraper.lib.minnesota_archive_capture import CAPTURE_ENVIRONMENT, Capture
 from juriscraper.lib.network_utils import add_delay
 from juriscraper.lib.string_utils import convert_date_string
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
@@ -64,6 +67,28 @@ class Site(OpinionSiteLinear):
         }
         self.make_backscrape_iterable(kwargs)
         self.needs_special_headers = True
+        self.archive_capture = None
+
+    @override
+    async def parse(self):
+        capture = os.environ.get(CAPTURE_ENVIRONMENT)
+        if capture:
+            self.archive_capture = Capture(Path(capture), self.court_query, datetime.now(UTC))
+            self.cases = self.archive_capture.cases
+            self.downloader_executed = True
+        return await super().parse()
+
+    @override
+    async def download_content(
+        self, download_url, doctor_is_available=True, media_root=""
+    ):
+        if self.archive_capture is not None:
+            return self.archive_capture.read_original(download_url)
+        if not self._within_visit_window():
+            raise ValueError("Minnesota archive original is outside the publisher visit window")
+        return await super().download_content(
+            download_url, doctor_is_available=doctor_is_available, media_root=media_root
+        )
 
     @override
     async def _process_html(self) -> None:
