@@ -213,7 +213,7 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(InvalidDocumentError, "court"):
                 source.identify_publisher_document(record, text.replace("OAKLAND", "WAYNE"))
 
-    async def test_checkpoint_needs_exact_day_and_every_listed_docket(self):
+    async def test_checkpoint_needs_a_supported_issue_day_and_every_listed_docket(self):
         raw = item(1, docket="26-000173-CB and 26-000347_CB")
         raw["url"] = "/4aabbc/siteassets/business-court-opinions/c06-2026-000173-cb.pdf"
         row = catalogue_row(raw)
@@ -222,8 +222,10 @@ class MichiganCatalogueSnapshotTests(IsolatedAsyncioTestCase):
         async with Site() as source:
             await source.bind_circuit(6, [row])
             self.assertTrue(source.publisher_checkpoint_matches(url, native_docket, row["catalogue_date"]))
+            self.assertTrue(source.publisher_checkpoint_matches(url, native_docket, date(2026, 11, 25)))
             for u, docket, day in (
-                (url, native_docket, date(2026, 12, 1)),
+                (url, native_docket, date(2026, 12, 3)),
+                (url, native_docket, date(2026, 11, 24)),
                 (url, "26-000173-CB", row["catalogue_date"]),
                 (url, native_docket + ", 26-209912-CB", row["catalogue_date"]),
                 (url + "?fake=1", native_docket, row["catalogue_date"]),

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.opinions.united_states.state.michigan_business_identity import (
     CIRCUITS,
+    MAX_CATALOGUE_LAG_DAYS,
     docket_keys,
     expected_docket_keys,
     filename_identity,
@@ -111,6 +112,7 @@ class Site(PublisherOriginalSite):
     pdf_path = re.compile(PDF_PATH.pattern.removeprefix("/"), PDF_PATH.flags)
     catalogue_circuits = tuple(sorted(CIRCUITS))
     publisher_match_raw_docket = True
+    publisher_checkpoint_listing_lag_days = MAX_CATALOGUE_LAG_DAYS
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -169,7 +171,11 @@ class Site(PublisherOriginalSite):
 
     def publisher_checkpoint_matches(self, url, docket, filed):
         row = self._listings.get(url)
-        if row is None or row["catalogue_date"] != filed:
+        if (
+            row is None
+            or not isinstance(filed, date)
+            or not 0 <= (row["catalogue_date"] - filed).days <= MAX_CATALOGUE_LAG_DAYS
+        ):
             return False
         _, file_docket = filename_identity(row["publisher_path"])
         try:

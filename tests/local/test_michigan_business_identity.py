@@ -65,11 +65,25 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidDocumentError, "court"):
             identify_original(listing(), TITLE + recital)
 
-    def test_signed_date_has_to_match_and_an_unrelated_date_does_not_count(self):
+    def test_known_signed_dates_are_retained_before_catalogue_publication(self):
         self.assertEqual(identify_original(listing(), TITLE + "\f" + SIGNATURE).filed, FILED)
-        text = TITLE + "The defendant moved on November 20, 2026.\f/s/ Sample Judge\n11/19/26"
-        with self.assertRaisesRegex(InvalidDocumentError, "date"):
-            identify_original(listing(), text)
+        for text, filed in (
+            (TITLE + "\f/s/ Sample Judge\n11/19/26", date(2026, 11, 19)),
+            (TITLE + "\fDated: November 15 , 2026\nChief Circuit Court Judge", date(2026, 11, 15)),
+            (TITLE + "At a session of said Court, held in the County of Oakland, on November 13, 2026.", date(2026, 11, 13)),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(identify_original(listing(), text).filed, filed)
+
+    def test_unrelated_future_old_and_ambiguous_dates_remain_held(self):
+        for text in (
+            TITLE + "The defendant moved on November 19, 2026.",
+            TITLE + "\f/s/ Sample Judge\n11/21/26",
+            TITLE + "\f/s/ Sample Judge\n11/12/26",
+            TITLE + "At a session of said Court, on November 17, 2026.\f/s/ Sample Judge\n11/18/26",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(InvalidDocumentError, "date"):
+                identify_original(listing(), text)
 
     def test_file_date_has_to_be_attributable(self):
         good = "FILED November 20, 2026\n" + TITLE
@@ -115,7 +129,9 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
             "   St. Joseph, Berrien County, Michigan\n"
         )
         self.assertEqual(identify_original(row, title + recital).filed, row["catalogue_date"])
-        for changed in (recital.replace("31", "30"), "Plaintiff testified\nOn the 31 ' 1 clay of August 2026"):
+        earlier_recital = recital.replace("31", "30")
+        self.assertEqual(identify_original(row, title + earlier_recital).filed, date(2026, 8, 30))
+        for changed in (recital.replace("31", "23"), "Plaintiff testified\nOn the 31 ' 1 clay of August 2026"):
             with self.subTest(changed=changed), self.assertRaisesRegex(InvalidDocumentError, "date"):
                 identify_original(row, title + changed)
         with self.assertRaisesRegex(InvalidDocumentError, "court"):
@@ -132,7 +148,9 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
             "                                         Berrien County Business Court\n"
         )
         self.assertEqual(identify_original(row, verdict + "\f" + signature).filed, FILED)
-        for changed in (signature.replace("20,", "19,"), signature.replace("Berrien", "Wayne"),
+        earlier_signature = signature.replace("20,", "19,")
+        self.assertEqual(identify_original(row, verdict + "\f" + earlier_signature).filed, date(2026, 11, 19))
+        for changed in (signature.replace("20,", "12,"), signature.replace("Berrien", "Wayne"),
                         signature.replace("(P12345)", "")):
             with self.subTest(changed=changed), self.assertRaisesRegex(InvalidDocumentError, "date"):
                 identify_original(row, verdict + "\f" + changed)

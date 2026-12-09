@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import unquote, urlsplit
 
 from juriscraper.lib.exceptions import InvalidDocumentError
@@ -15,6 +15,8 @@ CIRCUITS = {
     20: "Ottawa", 22: "Washtenaw", 30: "Ingham", 31: "St. Clair",
     37: "Calhoun", 38: "Monroe", 44: "Livingston", 48: "Allegan",
 }
+MAX_CATALOGUE_LAG_DAYS = 7
+
 SPELLED_CIRCUITS = {
     "second": 2, "third": 3, "fourth": 4, "sixth": 6, "seventh": 7,
     "ninth": 9, "tenth": 10, "fourteenth": 14, "sixteenth": 16,
@@ -147,7 +149,7 @@ def has_publisher_date(front, tail_pages, when, county):
     day, month_number, year = when.day, when.month, when.year
     # Whitespace is common between digits and slashes in signed PDF layers.
     numeral = rf"\b0?{month_number}\s*[/.-]\s*0?{day}\s*[/.-]\s*(?:{year}|{year % 100:02})\b"
-    name = rf"\b(?:{word}\s+0?{day},?\s+{year}|0?{day}(?:st|nd|rd|th)?\s+day\s+(?:of\s+)?{word},?\s+{year})\b"
+    name = rf"\b(?:{word}\s+0?{day}(?:[ \t]*,)?\s+{year}|0?{day}(?:st|nd|rd|th)?\s+day\s+(?:of\s+)?{word},?\s+{year})\b"
     exact = rf"(?:{numeral}|{name})"
     stamp = rf"(?m)^[ \t]*(?:FILED|ENTERED)\b[^\n]{{0,120}}(?i:{exact})"
     stamped = "\n".join(front.splitlines()[:38])
@@ -202,6 +204,20 @@ def has_publisher_date(front, tail_pages, when, county):
     )
 
 
+def filing_date(front, tail_pages, listed, county):
+    """Bind a verified original date to a later public catalogue entry."""
+    if not isinstance(listed, date):
+        raise InvalidDocumentError("Michigan original has no catalogue date to verify")
+    if has_publisher_date(front, tail_pages, listed, county):
+        return listed
+
+    candidates = [listed - timedelta(days=delay) for delay in range(1, MAX_CATALOGUE_LAG_DAYS + 1)]
+    verified = [day for day in candidates if has_publisher_date(front, tail_pages, day, county)]
+    if len(verified) != 1:
+        raise InvalidDocumentError("Michigan original lacks a unique matching issue or filing date")
+    return verified[0]
+
+
 def identify_original(row, text):
     """Return the verified identity of an original or give a bounded hold."""
     if not isinstance(text, str) or not text.strip():
@@ -232,9 +248,7 @@ def identify_original(row, text):
     if len(document) > len(expected) and re.search(r"\bconsolidated (?:with|cases?)\b", header, re.I):
         expected.update(document)
 
-    when = row.get("catalogue_date")
-    if not isinstance(when, date) or not has_publisher_date(front, pages[-2:], when, CIRCUITS[circuit]):
-        raise InvalidDocumentError("Michigan original lacks a matching issue or filing date")
+    when = filing_date(front, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit])
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
     docket = ", ".join(next(iter(spellings)) for key, spellings in document.items() if key in expected)
