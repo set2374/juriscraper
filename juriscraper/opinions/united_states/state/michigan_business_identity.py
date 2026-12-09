@@ -25,6 +25,17 @@ SPELLED_CIRCUITS = {
     "thirty-eighth": 38, "forty-fourth": 44, "forty-eighth": 48,
 }
 FILENAME_CIRCUIT = re.compile(r"c-?([0o]?[1-9]|[1-5][0-9])[-_]", re.I)
+_FILENAME_DOCKET_TAIL = r"[-_–][0-9]{1,8}[-_–][A-Z]{2,4}(?![A-Z0-9])"
+_FULL_FILENAME_DOCKET = rf"(?:19|20)[0-9]{{2}}{_FILENAME_DOCKET_TAIL}"
+_ARCHIVE_FILENAME_CIRCUIT = re.compile(
+    r"(?:(?:corrected[-_])?opinion[-_])?c-?([0o]?[1-9]|[1-5][0-9])"
+    rf"(?:[-_]|[.,][-_]?(?=(?:[0-9]{{2}}|(?:19|20)[0-9]{{2}}){_FILENAME_DOCKET_TAIL})"
+    rf"|(?={_FULL_FILENAME_DOCKET}))",
+    re.I,
+)
+_UNMARKED_FILENAME_CIRCUIT = re.compile(
+    rf"(0[1-9]|[1-5][0-9])[-_](?={_FULL_FILENAME_DOCKET})", re.I
+)
 DOCKET = re.compile(
     r"(?<![0-9A-Z])((?:19|20)?[0-9]{2})\s*[-_–]\s*([0-9](?:[ \t]*[0-9]){1,7})"
     r"\s*[-_–]\s*([A-Z]{2,4})(-[A-Z](?![A-Z0-9]))?(?![A-Z0-9])",
@@ -63,7 +74,11 @@ def filename_identity(path):
     if not isinstance(path, str):
         return None, None
     filename = unquote(urlsplit(path).path).rsplit("/", 1)[-1]
-    prefix = FILENAME_CIRCUIT.match(filename)
+    prefix = (
+        FILENAME_CIRCUIT.match(filename)
+        or _ARCHIVE_FILENAME_CIRCUIT.match(filename)
+        or _UNMARKED_FILENAME_CIRCUIT.match(filename)
+    )
     if not prefix:
         return None, None
     circuit = int(prefix[1].lower().replace("o", "0"))

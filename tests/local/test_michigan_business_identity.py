@@ -259,3 +259,35 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         stamp = "FILED by Macomb County Circuit Court        2026-000173-CB\n     11/20/2026\n"
         older = RECITAL.replace("Oakland", "Macomb").replace("20th", "19th")
         self.assertEqual(identify_original(row, stamp + title + older).filed, date(2026, 11, 19))
+
+    def test_archive_name_variants_corroborate_an_independently_printed_docket(self):
+        for filename in (
+            "c06.26-000173-cb.pdf",
+            "c06,-2026-000173-cb.pdf",
+            "c062026-000173-cb.pdf",
+            "06-2026-000173-cb.pdf",
+            "opinion-c06-2026-000173-cb.pdf",
+            "corrected-opinion-c06-2026-000173-cb.pdf",
+        ):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    identify_original(listing(filename), TITLE + RECITAL),
+                    Identity("micirct6", "26-000173-CB", FILED),
+                )
+                with self.assertRaises(InvalidDocumentError):
+                    identify_original(listing(filename), TITLE.replace("000173", "000217") + RECITAL)
+
+    def test_archive_name_does_not_guess_a_circuit_or_accept_a_draft_prefix(self):
+        for filename in (
+            "2026-000173-cb.pdf",
+            "06-26-000173-cb.pdf",
+            "draft-opinion-c06-2026-000173-cb.pdf",
+            "c06.2026-unverified-filename.pdf",
+        ):
+            with self.subTest(filename=filename):
+                self.assertEqual(filename_identity(filename), (None, None))
+
+    def test_archive_circuit_alone_cannot_override_the_issuing_court(self):
+        row = listing("corrected-opinion-c17-2026-000173-cb.pdf", circuit=17)
+        with self.assertRaisesRegex(InvalidDocumentError, "court"):
+            identify_original(row,TITLE + RECITAL)
