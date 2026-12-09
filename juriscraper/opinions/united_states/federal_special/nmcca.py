@@ -16,6 +16,13 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
 class Site(OpinionSiteLinear):
+    publication_statuses = {
+        "published": "Published",
+        "published opinion": "Published",
+        "unpublished": "Unpublished",
+        "unpublished opinion": "Unpublished",
+        "summary disposition": "Unpublished",
+    }
     base_url = "https://www.jag.navy.mil/api/tables/decisions-opinions/data/"
     days_interval = 60
     first_opinion_date = datetime(2004, 1, 8)
@@ -30,12 +37,15 @@ class Site(OpinionSiteLinear):
     @override
     def _process_html(self) -> None:
         for row in self.html["results"]:
-            date, docket, notes, name = list(row["data"].values())
+            fields = row["data"]
+            date = fields["6e61b248-ef67-423e-b321-f2ed8ad05728"]
+            docket = fields["80dedfc1-74a9-4372-a36f-8736c6baf754"]
+            notes = fields["9152980f-7bd6-4b48-8130-10500cda8cca"] or ""
+            name = fields["9a84d8ce-017d-4a4b-821f-2fa33b700b0c"]
             url = row["documents"][0]["document"]["download_url"]
-            if notes == "Unpublished":
-                status = "Unpublished"
-            else:
-                status = "Published"
+            status = self.publication_statuses.get(
+                " ".join(notes.casefold().split()), "Unknown"
+            )
             self.cases.append(
                 {
                     "date": date,
