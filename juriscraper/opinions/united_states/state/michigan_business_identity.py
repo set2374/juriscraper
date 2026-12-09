@@ -198,15 +198,22 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
     # The received-filing stamp occupies its own column on stamped captions.
     # The date may share a line with a caption fragment on its left.
     received_stamp = (
-        rf"(?mi)^[ \t]{{12,}}RE(?:CEIVED|[CD]['’]D)[ \t]*(?:AND|&)[ \t]*FILED[ \t]*\n"
+        rf"(?mi)^[ \t]{{12,}}RE(?:CEIVED|[CD]['’]?D)[ \t]*(?:AND|&)[ \t]*FILED[ \t]*\n"
         rf"(?:[^\n]{{0,180}}\n){{0,3}}?"
         rf"^[^\n]{{0,150}}[ \t]{{8,}}{word}[ \t]+0?{spaced_day}[ \t]+{year}[ \t]*\n"
         rf"[ \t]{{12,}}HON\.[ \t]+[^\n]{{3,75}}\n"
         rf"^[^\n]{{0,130}}[ \t]{{8,}}{circuit}(?:st|nd|rd|th)[ \t]+CIRCUIT[ \t]+COURT[ \t]*$"
     )
+    signed_clerk_stamp = (
+        rf"(?mi)^[ \t]*F[ \t]*[IL][ \t]*LED[ \t]+{numeral}[ \t]*\n"
+        rf"[ \t]*[A-Z][A-Z.'’\-]+(?:[ \t]+[A-Z][A-Z.'’\-]+){{1,4}}[ \t]*\n"
+        rf"[ \t]*{circuit}[ \t]*(?:st|nd|rd|th)[ \t]+CIRCUIT[ \t]+COURT[ \t]*$"
+    )
     official_stamp = any(re.search(pattern, stamped) for pattern in (stamp, split_stamp, county_stamp))
     if archive_layouts:
-        official_stamp = official_stamp or re.search(received_stamp, stamped)
+        official_stamp = official_stamp or any(
+            re.search(pattern, stamped) for pattern in (received_stamp, signed_clerk_stamp)
+        )
     separator = r"\s*" if archive_layouts else r"\s+"
     recital = rf"(?is)\bat{separator}a\s+session\b(?:(?!\bpresent\b|\bwhereas\b).){{0,430}}{exact}"
     # The Trial Court session template can contain broken word spacing and
@@ -226,8 +233,21 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
         rf"[ \t]*(?:date[ \t]{{3,}})?[A-Z][^\n]{{0,85}}\(P[0-9]{{4,6}}\)[ \t]*\n"
         rf"[ \t]*{re.escape(county)}[ \t]+County[ \t]+(?:Trial|Business)[ \t]+Court\b"
     )
-    titled_judge = re.compile(r"\b(?:h?onorable|hon\.)[ \t]+([a-z][a-z.'’-]*(?:[ \t]+[a-z][a-z.'’-]*){1,3})", re.I)
+    judge_name = r"[a-z][a-z.'’-]*(?:[ \t]+[a-z][a-z.'’-]*){1,3}"
+    titled_judge = re.compile(rf"\b(?:h?onorable|hon\.)[ \t]+({judge_name})", re.I)
     cover_judges = {" ".join(name.casefold().split()) for name in titled_judge.findall(stamped)}
+    labelled_date = re.compile(
+        rf"^[ \t]*date(?:d)?[ \t]*:[ \t]*(?:{exact}|"
+        rf"{word}[ \t]+0?{spaced_day}{date_comma}[ \t]+{year})[ \t]*$",
+        re.I,
+    )
+    venue_line = re.compile(r"^[ \t]*at [A-Z][A-Z .'-]{1,60},[ \t]+Michigan\.[ \t]*", re.I)
+    numbered_signer = re.compile(rf"^[ \t]*({judge_name})[ \t]+\(?P[0-9]{{4,6}}\)?[ \t]*$", re.I)
+    judge_title = re.compile(
+        rf"^[ \t]*(?:(?:{circuit}(?:st|nd|rd|th)|chief)[ \t]+)?"
+        r"(?:circuit(?:[ \t]+business)?|business)(?:[ \t]+court)?[ \t]+judge[ \t]*$",
+        re.I,
+    )
     signed_day = False
     for page in tail_pages:
         if titled_signature.search(page[-4200:]):
@@ -245,6 +265,17 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
                 }
                 if closing_judges & cover_judges:
                     signed_day = True
+            if archive_layouts and cover_judges and labelled_date.fullmatch(line):
+                # The signature image can leave punctuation-only lines between
+                # the dated venue line and the judge's printed name or title.
+                closing = [venue_line.sub("", line) for line in lines[index + 1 : index + 6]]
+                closing = [line.strip() for line in closing if any(ch.isalnum() for ch in line)]
+                if closing:
+                    signer = titled_judge.fullmatch(closing[0])
+                    if signer is None and len(closing) > 1 and judge_title.fullmatch(closing[1]):
+                        signer = numbered_signer.fullmatch(closing[0])
+                    if signer and " ".join(signer[1].casefold().split()) in cover_judges:
+                        signed_day = True
             if standalone.fullmatch(line) or re.search(header_date, line):
                 neighbours = lines[max(0, index - 2):index + 3]
                 if any(signature.search(neighbour) for neighbour in neighbours):

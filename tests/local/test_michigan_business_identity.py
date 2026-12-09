@@ -117,6 +117,41 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(identify_original(listing(), text).filed, filed)
 
+    def test_archive_footer_binds_the_capitalized_cover_judge(self):
+        title = TITLE.replace("OPINION AND ORDER", "Hon. Avery Q. Sample\nOPINION AND ORDER")
+        for footer in (
+            "Dated: November 1 9, 2026\nat Pontiac, Michigan.      —•\n'\nHonorable Avery Q. Sample\n",
+            "Date: November 19, 2026\n____________________\nAvery Q. Sample (P12345)\nCircuit Judge\n",
+        ):
+            with self.subTest(footer=footer):
+                self.assertEqual(
+                    identify_original(listing(), title + "\f" + footer).filed,
+                    date(2026, 11, 19),
+                )
+                wrong_signer = footer.replace("Avery Q. Sample", "Jamie P. Example")
+                with self.assertRaisesRegex(InvalidDocumentError, "date"):
+                    identify_original(listing(), title + "\f" + wrong_signer)
+        unrelated = "Dated: November 1 9, 2026\nAn unrelated filing.\nHonorable Avery Q. Sample\n"
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), title + "\f" + unrelated)
+
+    def test_split_clerk_label_binds_to_the_existing_circuit(self):
+        stamp = "Fl LED 11/19/2026\n  Avery Q. Sample\n  6th Circuit Court\n\n"
+        self.assertEqual(identify_original(listing(), stamp + TITLE).filed, date(2026, 11, 19))
+        with self.assertRaisesRegex(InvalidDocumentError, "date"):
+            identify_original(listing(), stamp.replace("6th Circuit Court", "8th District Court") + TITLE)
+
+    def test_received_stamp_binds_the_exact_printed_day_with_or_without_apostrophe(self):
+        for label in ("REC'D & FILED", "RECD& FILED"):
+            stamp = (
+                f"                 {label}\n"
+                "                 NOV 1 9 2026\n"
+                "                 HON. AVERY Q. SAMPLE\n"
+                "                 6TH CIRCUIT COURT\n"
+            )
+            with self.subTest(label=label):
+                self.assertEqual(identify_original(listing(), stamp + TITLE).filed, date(2026, 11, 19))
+
     def test_unrelated_future_old_and_ambiguous_dates_remain_held(self):
         for text in (
             TITLE + "The defendant moved on November 19, 2026.",
