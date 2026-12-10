@@ -16,3 +16,12 @@ Root-Cause Review:
 - Fix strategy: enforce the identity invariant at the official publisher source by binding the full article and register on the court, caption, docket set, and filing date before invoking the existing published-original archive and privacy path.
 - Regression test: the fixture and native collection test in tests/local/test_connecticut_crb_opinions.py cover scheduler discovery, complete text including footnotes, and rejected identity and markup.
 - Blast radius: the new Connecticut source is the HTML caller. Existing PDF adapters keep their MIME and PDF checks. A publisher revision remains a reported hold until its identity and content are reconciled.
+## Historic rows in the modern register
+
+The publisher's signed articles confirm three items withheld at catalogue parsing.
+The modern register can contain a leftover empty anchor before a decision title,
+space-delimited docket components, and a missing letter in September. Its unused
+table templates also expose empty date, docket and claim fields with a dummy link.
+Ignore those demonstrably empty nodes and normalize the observed register spellings
+before applying the existing strict signed-article identity check. Two real captions
+or a printed date or docket that disagrees with the article still require review.

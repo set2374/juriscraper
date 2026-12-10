@@ -65,3 +65,26 @@ def test_connworkcompcom_holds_conflicting_articles(changes):
     with pytest.raises(InvalidDocumentError):
         text = site.article_text(item["download_urls"], article(**changes)).decode()
         site.identify_publisher_document(item, text)
+
+
+def test_connworkcompcom_register_preserves_caption_when_publisher_leaves_an_empty_anchor():
+    site = connworkcompcom.Site()
+    site.html = html.fromstring(f"""
+        <div class="article-body"><h5>2026 Opinions</h5>
+        <p>Setember 25, 2026
+          <a href="{site.origin}/wcc/knowledge-base/articles/crb-opinions/2025/other"></a>
+          <a href="{site.origin}/wcc/knowledge-base/articles/crb-opinions/2026/6999-example">ALPHA v. EXAMPLE COMPANY</a>
+          CASE NO. 6999 CRB 4 25 9
+        </p><p>Date <a href="{site.catalogue}">LINK</a> CASE NO. CRB : CLAIM NO.</p></div>
+    """)
+    site._process_html()
+    case, = site.cases
+    assert site.publisher_original_hold_count == 0
+    assert case["docket"] == "6999 CRB-4-25-9"
+    assert case["date"] == date(2026, 9, 25)
+    item = {"download_urls": case["url"], "case_names": case["name"],
+            "case_dates": case["date"], "docket_numbers": case["docket"]}
+    text = site.article_text(case["url"], article()).decode()
+    assert site.identify_publisher_document(item, text) == (case["docket"], case["date"])
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, text.replace("SEPTEMBER 25", "SEPTEMBER 24"))

@@ -15,6 +15,8 @@ MONTHS = (
 )
 FILED = re.compile(rf"\b(?:{MONTHS})\s+\d{{1,2}},\s*\d{{4}}\b", re.I)
 DOCKETS = re.compile(r"\b\d{4}\s+CRB-\d{1,2}-\d{2}-\d{1,2}\b", re.I)
+LISTED_DOCKET = re.compile(r"(\b\d{4}\s+CRB)[ -](\d{1,2})[ -](\d{2})[ -](\d{1,2})\b", re.I)
+EMPTY_LISTING = re.compile(r"Date LINK CASE NO\. CRB\s*:\s*CLAIM NO\.", re.I)
 OPINION_BLOCKS = frozenset({"p", "div", "h2", "h3", "h4", "h5", "li", "blockquote", "td"})
 ARTICLE_BODY = "//*[contains(concat(' ',normalize-space(@class),' '),' article-body ')]"
 HTML_PARSER = html.HTMLParser(encoding="utf-8", no_network=True)
@@ -79,8 +81,12 @@ class Site(PublisherOriginalSite):
             for node in heading.itersiblings():
                 if node.tag == "h5":
                     break
-                links = node.xpath(".//a[@href]")
-                if not links:
+                links = [
+                    link for link in node.xpath(".//a[@href]")
+                    if printable(link.text_content()) or len(link)
+                    or link.get("aria-label") or link.get("title")
+                ]
+                if not links or EMPTY_LISTING.fullmatch(printable(node.text_content())):
                     continue
                 try:
                     case = self.listing(node, links, int(year[1]))
@@ -106,7 +112,10 @@ class Site(PublisherOriginalSite):
         name = printable(link.text_content())
         if not name or not self.archive_contains_url(url):
             raise InvalidDocumentError("Connecticut Board register has an unverified opinion URL")
-        docket, filed = dates_and_dockets(printable(node.text_content()))
+        header = printable(node.text_content())
+        header = LISTED_DOCKET.sub(r"\1-\2-\3-\4", header)
+        header = re.sub(r"\bSetember(?=\s+\d)", "September", header, flags=re.I)
+        docket, filed = dates_and_dockets(header)
         if filed.year != year:
             raise InvalidDocumentError("Connecticut Board register has a conflicting listing year")
         return {"name": name, "docket": docket, "date": filed, "url": url, "status": self.status}
