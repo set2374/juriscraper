@@ -15,7 +15,7 @@ MONTHS = (
     "January|February|March|April|May|June|July|August|September|October|November|December"
 )
 DATE = (
-    rf"(?:(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s+(?:{MONTHS})\s+\d{{4}})"
+    rf"(?:(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s*(?:{MONTHS})\s+\d{{4}})"
 )
 LISTED_DATE = re.compile(rf"({DATE})$", re.I)
 COVER_DATE = re.compile(rf"\b(?:OPINION(?: AND ORDER)?|ORDER) FILED\s+({DATE})\b", re.I)
@@ -37,6 +37,7 @@ PILOT_DIGESTS = {
 
 def filed_date(value):
     value = value.replace(",", "")
+    value = re.sub(r"^(\d{1,2})(?=[A-Za-z])", r"\1 ", value)
     pattern = "%d %B %Y" if value[0].isdigit() else "%B %d %Y"
     return datetime.strptime(value, pattern).date()
 

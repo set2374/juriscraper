@@ -58,8 +58,16 @@ def test_arkansas_joint_claims_and_canonical_original():
     assert site.publisher_checkpoint_matches(item["download_urls"], item["docket_numbers"], item["case_dates"])
 
 
+def test_arkansas_day_first_filing_header_accepts_joined_day_and_month():
+    site = parsed_site(arkworkcompcom, listing_row(day="November 18, 2026"))
+    assert site.identify_publisher_document(
+        native_item(site), cover(day="18NOVEMBER 2026")
+    ) == ("H506540 & H507029", date(2026, 11, 18))
+
+
 @pytest.mark.parametrize("changes", [
     {"day": "December 03, 2027"}, {"day": "December 11, 2026"},
+    {"day": "3DECEMBER 2027"}, {"day": "13DECEMBER 2026"},
     {"claim": "H506540"}, {"party": "DIFFERENT CLAIMANT"}, {"role": "FULL COMMISSION"},
 ])
 def test_arkansas_conflicting_originals_are_held(changes):
