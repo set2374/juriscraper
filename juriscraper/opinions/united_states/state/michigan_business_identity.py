@@ -173,12 +173,15 @@ def consolidated_caption_dockets(caption, expected):
 
 
 def court_from_header(header):
-    if not re.search(r"\bstate[ \t]*of[ \t]*michigan\b", header, re.I):
-        return None
     # Use the issuing-court caption above the parties. References to another
     # court later in the decision do not supply the issuing jurisdiction.
     lines = [" ".join(line.split()) for line in header.splitlines() if line.strip()]
-    top = "\n".join(lines[:12])
+    caption = lines[:12]
+    # Some PDFs split the letters of the standalone state line during extraction.
+    spaced_state = any(line.replace(" ", "").casefold() == "stateofmichigan" for line in caption)
+    if not spaced_state and not re.search(r"\bstate[ \t]*of[ \t]*michigan\b", header, re.I):
+        return None
+    top = "\n".join(caption)
     courts = set()
     for circuit, county in CIRCUITS.items():
         name = re.escape(county).replace(r"\.", r"\.?")

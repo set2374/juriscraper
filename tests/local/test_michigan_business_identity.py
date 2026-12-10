@@ -91,6 +91,24 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
                         listing(), text.replace("OAKLAND", "WAYNE") + SIGNATURE,
                     )
 
+    def test_letter_spaced_state_line_still_requires_an_unambiguous_circuit(self):
+        text = TITLE.replace("STATE OF MICHIGAN", "S TA TE OF M I C H I GAN")
+        self.assertEqual(
+            identify_original(listing(), text + SIGNATURE),
+            Identity("micirct6", "26-000173-CB", FILED),
+        )
+        for malformed in (
+            text.replace("OAKLAND", "WAYNE"),
+            text.replace("M I C H I GAN", "M I N N E S O T A"),
+            text.replace("S TA TE", "APPEAL FROM THE S TA TE"),
+            text.replace("OF OAKLAND", "OF OAKLAND\nIN THE 3rd CIRCUIT COURT"),
+            text.replace("S TA TE OF M I C H I GAN\n", "Preface\n" * 12)
+            + "\nS TA TE OF M I C H I GAN",
+        ):
+            with self.subTest(malformed=malformed):
+                with self.assertRaisesRegex(InvalidDocumentError, "court"):
+                    identify_original(listing(), malformed + SIGNATURE)
+
     def test_business_court_reference_requires_a_venue_heading(self):
         original = "IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND"
         for title in (
