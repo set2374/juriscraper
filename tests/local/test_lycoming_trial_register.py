@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 from unittest import IsolatedAsyncioTestCase, TestCase
 
@@ -67,6 +68,46 @@ class LycomingOriginalTests(TestCase):
         )
         self.assertEqual(lycoming.document_identifiers(text, FILED, JUDGE),
                          ("CR-377-2025, CR-378-2025, CR-563-2025", FILED))
+
+    def test_legacy_criminal_caption_keeps_the_printed_short_year(self):
+        filed = date(2004, 12, 1)
+        text = (
+            "IN THE COURT OF COMMON PLEAS\nLYCOMING COUNTY, PENNSYLVANIA\n"
+            "COMMONWEALTH OF PENNSYLVANIA:\nCRIMINAL DIVISION\n"
+            "v. Jane Example\nNo. 03-11,424\nORDER\n"
+            "AND NOW, this 1st day of December 2004, "
+            "relief under docket no. 03-11,424 is denied.\n"
+            f"BY THE COURT:\nHon. {JUDGE}, Judge\n"
+        )
+        self.assertEqual(lycoming.document_identifiers(text, filed, JUDGE),
+                         ("CR-03-11424", filed))
+
+        controls = (
+            text.replace("LYCOMING COUNTY", "CAMERON COUNTY"),
+            text.replace("relief under docket no. 03-11,424", "relief under docket no. 03-11,425"),
+            text.replace("CRIMINAL DIVISION", "CRIMINAL DIVISION\nCIVIL ACTION"),
+            text.replace("No. 03-11,424\n", "No. 03-11,424\nNo. 03-11,425\n"),
+            text + "\nThis is a sealed record.\n",
+        )
+        for unrelated in controls:
+            with self.subTest(unrelated=unrelated), self.assertRaises(InvalidDocumentError):
+                lycoming.document_identifiers(unrelated, filed, JUDGE)
+
+    def test_legacy_criminal_aliases_keep_docket_and_county_boundaries(self):
+        family = lycoming.Site.publisher_docket_family("CR-03-11424")
+        pattern = re.compile(family.replace("[[:space:]", "[\\s"), re.IGNORECASE)
+        for variant in (
+            "CR-03-11424", "NO. 03-11,424", "NO: 03-11, 424", "03-11424",
+            "CP-41-CR-0011424-2003", "CR-11424-1903", "No. 11424-2003",
+        ):
+            with self.subTest(variant=variant):
+                self.assertRegex(variant, pattern)
+        for variant in (
+            "CP-40-CR-0011424-2003", "CV-03-11424", "CR-11425-2003",
+            "CR-11424-2013", "NO. 03-114240", "NO. 03-111,424",
+        ):
+            with self.subTest(variant=variant):
+                self.assertNotRegex(variant, pattern)
 
     def test_civil_number_preserves_its_full_serial(self):
         original = HEADER + "Case: No. CV 24-00,724\nOPINION\n" + ORDER

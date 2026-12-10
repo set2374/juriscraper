@@ -10,7 +10,7 @@ from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 STATE_LINE = r"(?:PENNSYLVANIA|PA)[ \t]*\.?[ \t]*"
 COURT_HEADER = re.compile(
     r"^[ \t]*(?:IN\s+THE\s+)?COURT\s+OF\s+COMMON\s+PLEAS"
-    r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*)LYCOMING\s+COUNTY"
+    r"(?:\s+(?:OF|FOR)\s+|[ \t]*,\s*|[ \t]*\n[ \t]*)LYCOMING\s+COUNTY"
     rf"(?:[ \t]*,\s*|\s+){STATE_LINE}$",
     re.I | re.M,
 )
@@ -167,6 +167,10 @@ def document_identifiers(text, listed, judge):
             if (int(serial), year) not in existing_criminal and f"{serial}-{year}" not in numbers:
                 numbers[f"CR-{int(serial)}-{year}"] = None
                 existing_criminal.add((int(serial), year))
+    if not numbers and listed.year <= 2006 and (
+        CRIMINAL_CAPTION.search(caption) and COMMONWEALTH_CAPTION.search(caption) and CIVIL_CAPTION.search(caption)
+    ):
+        raise InvalidDocumentError("Lycoming caption mixes civil and criminal docket identities")
     short_civil = SHORT_CIVIL_FIELD.findall(caption) if CIVIL_CAPTION.search(caption) else ()
     if short_civil:
         if any(number.startswith(("CP-", "CR-", "SA-")) for number in numbers):
@@ -183,6 +187,19 @@ def document_identifiers(text, listed, judge):
             if identity not in existing_civil:
                 numbers[f"CV-{year}-{serial}"] = None
                 existing_civil.add(identity)
+    short_criminal = None
+    if not numbers and listed.year <= 2006 and (
+        CRIMINAL_CAPTION.search(caption) and COMMONWEALTH_CAPTION.search(caption)
+    ):
+        printed = {
+            (year, int(serial.replace(",", "")))
+            for year, serial in SHORT_CIVIL_FIELD.findall(caption)
+        }
+        if len(printed) == 1:
+            year, serial = printed.pop()
+            if serial:
+                short_criminal = (year, serial)
+                numbers[f"CR-{year}-{serial}"] = None
     if not 1 <= len(numbers) <= 8:
         raise InvalidDocumentError("Lycoming caption lacks a bounded docket identity")
     if any(number.startswith("CP-") and not number.startswith("CP-41-") for number in numbers):
@@ -257,6 +274,11 @@ def document_identifiers(text, listed, judge):
             raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
     if short_civil and any(
         (year, int(serial.replace(",", ""))) not in existing_civil
+        for year, serial in SHORT_CIVIL_DISPOSITION.findall(disposition)
+    ):
+        raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
+    if short_criminal and any(
+        (year, int(serial.replace(",", ""))) != short_criminal
         for year, serial in SHORT_CIVIL_DISPOSITION.findall(disposition)
     ):
         raise InvalidDocumentError("Lycoming disposition names a docket outside its caption")
@@ -379,6 +401,21 @@ class Site(PublisherOriginalSite):
                 county, year, serial = match.groups()
                 alternatives.append(
                     rf"OC[[:space:]-]+{county}[[:space:]-]+{year}[[:space:]-]+0*{int(serial)}"
+                )
+            elif match := re.fullmatch(r"CR-([0-9]{2})-([0-9]{1,6})", part):
+                year, serial = match.groups()
+                grouped = f"{int(serial):,}".replace(",", "[[:space:]]*,[[:space:]]*")
+                alternatives.append(
+                    rf"(?:NO[.]?[[:space:]]*:?[[:space:]]*)?{year}[[:space:]-]+"
+                    rf"(?:0*{int(serial)}|0*{grouped})"
+                )
+                # A later docket may label the same printed number with a
+                # full year. Match it as a claimant without inferring a
+                # century for the short archival docket.
+                alternatives.append(
+                    rf"(?:(?:CP[[:space:]-]*41[[:space:]-]*)?CR[[:space:]-]*"
+                    rf"|NO[.]?[[:space:]]*:?[[:space:]]*)0*{int(serial)}"
+                    rf"[[:space:]-]+(?:19|20){year}"
                 )
             elif match := CRIMINAL_KEY.fullmatch(part):
                 serial, year = match.groups()
