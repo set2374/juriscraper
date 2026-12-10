@@ -68,6 +68,10 @@ def matches_govinfo_mirrors(
     return bool(first) and first == _govinfo_pages(second_text, second_docket, filed)
 
 
+def amended_release_date(released: date) -> str:
+    return f"Amended release {released:%Y-%m-%d}"
+
+
 class OfficialRecentSite(PublisherOriginalSite):
     """Read the court's recent list separately from the GovInfo archive."""
 
@@ -76,7 +80,7 @@ class OfficialRecentSite(PublisherOriginalSite):
     catalogue = f"{origin}/opinions/recent-opinions"
     pdf_path = re.compile(
         r"opinions/(?P<year>\d{2})-?(?P<number>\d{1,4})"
-        r"(?P<edition>[A-Z]?)\.(?P<status>[PU])\.pdf"
+        r"(?P<edition>[A-Z]?)\.(?P<status>[PpUu])\.pdf"
     )
     heading_pattern = re.compile(
         r"(?P<year>\d{2})-?(?P<number>\d{1,4})"
@@ -115,14 +119,15 @@ class OfficialRecentSite(PublisherOriginalSite):
             (url,) = links
             original = self.pdf_path.fullmatch(urlsplit(url).path.lstrip("/"))
             status = {"P": "Published", "U": "Unpublished"}[heading["status"]]
-            designation = row.xpath("normalize-space(./div[1])")
+            designation = row.xpath("normalize-space(./div[1])").casefold()
+            amended = designation == f"amended {status.lower()} opinion"
             if (
                 original is None
                 or original["year"] != heading["year"]
                 or int(original["number"]) != int(heading["number"])
-                or original["status"] != heading["status"]
+                or original["status"].upper() != heading["status"]
                 or heading["edition"] not in ("", original["edition"])
-                or not designation.startswith(f"{status} opinion ")
+                or not (amended or designation.startswith(f"{status.lower()} opinion "))
             ):
                 raise ValueError(
                     f"Conflicting Fourth Circuit release metadata: {title!r}"
@@ -130,10 +135,12 @@ class OfficialRecentSite(PublisherOriginalSite):
             date_label = row.xpath(
                 "normalize-space(./div[contains(@class, 'sfnewsMetaInfo')])"
             )
+            released = datetime.strptime(date_label, "%B %d, %Y").date()
             case = {
                 "name": heading["caption"],
                 "url": url,
-                "date": datetime.strptime(date_label, "%B %d, %Y").date(),
+                "date": released,
+                "other_date": amended_release_date(released) if amended else "",
                 "status": status,
                 "docket": f"{heading['year']}-{int(heading['number'])}",
             }

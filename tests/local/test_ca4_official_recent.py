@@ -7,11 +7,14 @@ from lxml import html
 from juriscraper.opinions.united_states.federal_appellate import ca4
 
 
-def listing(heading, file, *, status="Unpublished", date="November 13, 2026"):
+def listing(
+    heading, file, *, status="Unpublished", date="November 13, 2026", designation=None
+):
+    designation = designation or f"{status} opinion after argument"
     return f"""
         <li class="sfnewsListItem sflistitem">
           <h3 class="sfnewsTitle">{heading}</h3>
-          <div class="sfnewsContent">{status} opinion after argument</div>
+          <div class="sfnewsContent">{designation}</div>
           <div class="sfnewsContent">
             <a href="https://www.ca4.uscourts.gov/opinions/{file}">Opinion</a>
           </div>
@@ -42,11 +45,33 @@ def test_keeps_short_dockets_and_amended_documents(site):
     assert site.cases[0]["url"].endswith("/246050A.U.pdf")
 
 
+def test_reads_amended_publication_and_ordinary_rows_together(site):
+    amended = listing(
+        "241699.P First v. Second", "241699.p.pdf",
+        date="December 9, 2026", designation="Amended published opinion",
+    )
+    unpublished_amendment = listing(
+        "246050.U Fifth v. Sixth", "246050A.u.pdf",
+        date="December 9, 2026", designation="Amended unpublished opinion",
+    )
+    ordinary = listing("261823.P Third v. Fourth", "261823.P.pdf", status="Published")
+    site.html = html.fromstring(f"<ul>{amended}{ordinary}{unpublished_amendment}</ul>")
+    site._process_html()
+    assert [case["docket"] for case in site.cases] == ["24-1699", "26-1823", "24-6050"]
+    assert site.cases[0]["url"].endswith("/241699.p.pdf")
+    assert site._get_other_dates() == [
+        "Amended release 2026-12-09", "", "Amended release 2026-12-09",
+    ]
+
+
 @pytest.mark.parametrize(
     "row",
     [
         listing("246050.U First v. Second", "246051.U.pdf"),
         listing("246050.U First v. Second", "246050.P.pdf"),
+        listing("246050.U First v. Second", "246050.p.pdf", designation="Amended unpublished opinion"),
+        listing("246050.U First v. Second", "246050.u.pdf", designation="Amended published opinion"),
+        listing("246050.U First v. Second", "246050.u.pdf", designation="Corrected order"),
         listing(
             "246050.U First v. Second", "246050.U.pdf", status="Published"
         ),
