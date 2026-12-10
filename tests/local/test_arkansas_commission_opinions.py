@@ -4,6 +4,7 @@ import pytest
 from lxml import html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.importer import build_module_list
 from juriscraper.opinions.united_states.state import arkworkcompcom, arkworkcompcom_fc
 
 
@@ -94,3 +95,9 @@ def test_arkansas_three_claims_match_independent_of_order_and_punctuation():
         site.identify_publisher_document(
             item, cover(claim="H501000, H502000, & H502000")
         )
+
+
+def test_native_national_sweep_discovers_both_arkansas_commission_sources():
+    modules = build_module_list("juriscraper.opinions.united_states")
+    assert modules.count(arkworkcompcom.__name__) == 1
+    assert modules.count(arkworkcompcom_fc.__name__) == 1

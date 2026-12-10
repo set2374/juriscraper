@@ -9,6 +9,8 @@ __all__ = [
     "arizctapp_div_2",
     "ark",
     "arkctapp",
+    "arkworkcompcom",
+    "arkworkcompcom_fc",
     "cal",
     "calctapp_1st",
     "calctapp_2nd",
