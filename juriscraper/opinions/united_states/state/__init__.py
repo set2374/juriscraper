@@ -26,6 +26,7 @@ __all__ = [
     "coloctapp",
     "conn",
     "connappct",
+    "connworkcompcom",
     "dc",
     "delaware",
     "delch",

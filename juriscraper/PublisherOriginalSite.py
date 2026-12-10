@@ -89,12 +89,23 @@ class PublisherOriginalSite(OpinionSiteLinear):
         return (
             (parts.scheme, parts.netloc, parts.query, parts.fragment)
             == ("https", urlsplit(self.origin).netloc, "", "")
-            and self.pdf_path.fullmatch(unquote(parts.path).lstrip("/")) is not None
+            and self.publisher_document_path.fullmatch(unquote(parts.path).lstrip("/")) is not None
         )
+
+    @property
+    def publisher_document_path(self):
+        return self.pdf_path
 
     async def download_content(self, download_url, doctor_is_available=True, media_root=""):
         if self.test_mode_enabled():
             return await super().download_content(download_url, doctor_is_available, media_root)
+        body = await self.fetch_publisher_original(download_url, "application/pdf")
+        original = self.unwrap_publisher_original(download_url, body)
+        if not original.startswith(b"%PDF-"):
+            raise InvalidDocumentError(f"{self.archive_name} original is not a PDF")
+        return original
+
+    async def fetch_publisher_original(self, download_url, media_type):
         if (
             not self.archive_contains_url(download_url)
             or self.rules is None
@@ -104,7 +115,7 @@ class PublisherOriginalSite(OpinionSiteLinear):
         await asyncio.sleep(max(0, self.next_request - monotonic()))
         # The catalogue can negotiate a different format from its linked original.
         headers = Headers(self.request["headers"])
-        headers["Accept"] = "application/pdf"
+        headers["Accept"] = media_type
         try:
             async with self.request["session"].stream(
                 "GET", download_url, headers=headers, timeout=40,
@@ -115,7 +126,7 @@ class PublisherOriginalSite(OpinionSiteLinear):
                 response.raise_for_status()
                 if re.search(r"\b(?:noindex|none)\b", response.headers.get("x-robots-tag", ""), re.I):
                     raise InvalidDocumentError(f"{self.archive_name} publisher restricts indexing of this original")
-                if "application/pdf" not in response.headers.get("content-type", "").lower():
+                if media_type not in response.headers.get("content-type", "").lower():
                     raise ValueError(f"{self.archive_name} publisher returned unexpected document content")
                 body = bytearray()
                 async for block in response.aiter_bytes(65536):
@@ -124,10 +135,7 @@ class PublisherOriginalSite(OpinionSiteLinear):
                         raise InvalidDocumentError(f"{self.archive_name} original exceeds the document size bound")
         finally:
             self.next_request = monotonic() + self.request_delay
-        original = self.unwrap_publisher_original(download_url, bytes(body))
-        if not original.startswith(b"%PDF-"):
-            raise InvalidDocumentError(f"{self.archive_name} original is not a PDF")
-        return original
+        return bytes(body)
 
     @staticmethod
     def unwrap_publisher_original(download_url, content):
