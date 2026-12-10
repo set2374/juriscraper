@@ -35,6 +35,41 @@ def listing(path="c06-2026-000173-cb(november20,2026).pdf", *, docket=None, circ
 
 
 class MichiganBusinessIdentityTests(unittest.TestCase):
+    def test_punctuated_circuit_court_caption_preserves_the_exact_county(self):
+        for separator in (".", ", ", ": "):
+            with self.subTest(separator=separator):
+                text = TITLE.replace("COURT FOR", f"COURT{separator}FOR") + RECITAL
+                self.assertEqual(identify_original(listing(), text),
+                                 Identity("micirct6", "26-000173-CB", FILED))
+                with self.assertRaisesRegex(InvalidDocumentError, "court"):
+                    identify_original(listing(), text.replace("OAKLAND", "WAYNE"))
+
+    def test_consent_judgment_requires_verified_issuance(self):
+        consent = TITLE.replace(
+            "OPINION AND ORDER",
+            "HON. SAMPLE JUDGE\nSAMPLE CORPORATION    CONSENT JUDGMENT FOR INJUNCTIVE RELIEF",
+        )
+        identity = Identity("micirct6", "26-000173-CB", FILED)
+        self.assertEqual(identify_original(listing(), consent + "\n" + SIGNATURE), identity)
+        self.assertEqual(identify_original(listing(), consent + "\nFILED 11/20/2026"), identity)
+        for footer in (
+            RECITAL,
+            SIGNATURE.replace("/s/ Sample Judge", "Sample Judge"),
+            SIGNATURE.replace("Sample Judge", "Different Judge"),
+            SIGNATURE.replace("11/20/26", "11/10/26"),
+            SIGNATURE.replace("Dated:", "We stipulate and consent.\nDated:"),
+        ):
+            with self.subTest(footer=footer), self.assertRaisesRegex(InvalidDocumentError, "date"):
+                identify_original(listing(), consent + "\n" + footer)
+
+    def test_draft_consent_judgment_is_held_even_with_a_date(self):
+        consent = TITLE.replace(
+            "OPINION AND ORDER",
+            "SAMPLE CORPORATION    PROPOSED CONSENT JUDGMENT\nCONSENT JUDGMENT",
+        )
+        with self.assertRaisesRegex(InvalidDocumentError, "heading"):
+            identify_original(listing(), consent + "\nFILED 11/20/2026")
+
     def test_recovers_an_omitted_catalogue_docket_from_title_page(self):
         self.assertEqual(
             identify_original(listing(), TITLE + RECITAL),

@@ -45,11 +45,17 @@ PACKED_FILENAME_YEAR = re.compile(r"^((?:19|20)[0-9]{2})(?=[0-9]{6,7}[-_–][A-Z
 DECISION_HEADING = re.compile(
     r"(?:^[ \t]*(?i:opinion|decision|order|judgment|ruling)\b|(?:[ \t]{3,}|\b(?:BENCH|FINAL)\s+)"
     r"(?:OPINION|DECISION|ORDER|JUDGMENT|RULING)\b|"
-    r"^[ \t]*(?i:findings of fact,?[ \t]+conclusions of law[ \t]+and[ \t]+verdict)\b)",
+    r"^[ \t]*(?i:findings of fact,?[ \t]+conclusions of law[ \t]+and[ \t]+verdict)\b|"
+    r"(?P<consent>^[ \t]*(?i:consent[ \t]+judgment)\b|[ \t]{3,}CONSENT[ \t]+JUDGMENT\b))",
     re.M,
 )
-DRAFT_HEADING = re.compile(r"(?im)^[ \t]*(?:proposed|draft)\s+(?:order|opinion|judgment|findings)\b")
-DRAFT_LABEL = re.compile(r"(?im)^[ \t]*(?:proposed|draft)\s+(?:order|opinion|judgment|findings)[ \t]*$")
+DRAFT_HEADING = re.compile(
+    r"(?m)^[ \t]*(?i:proposed|draft)\s+(?i:order|opinion|judgment|findings|consent[ \t]+judgment)\b"
+    r"|[ \t]{3,}(?:PROPOSED|DRAFT)[ \t]+CONSENT[ \t]+JUDGMENT\b"
+)
+DRAFT_LABEL = re.compile(
+    r"(?im)^[ \t]*(?:proposed|draft)\s+(?:order|opinion|judgment|findings|consent[ \t]+judgment)[ \t]*$"
+)
 DOCKET_LABEL = re.compile(
     r"\b(?:(?:case|file|docket|civil action)\s*(?:n[o0]s?\.?|number|#)"
     r"|county\s+no\.?|no\.)\s*[:.#]?\s*(?P<prefix>[A-Z]-)?\s*$",
@@ -191,7 +197,8 @@ def court_from_header(header):
             rf"|\b{name}\s+county\s+(?:circuit|trial)\s+court\b)",
             top, re.I,
         ) or re.search(
-            rf"^(?:in the )?(?:business court|circuit) for (?:the )?county of {name}\b",
+            rf"^(?:in the )?(?:business court |circuit(?: court(?:[.,;:] ?| )| ))"
+            rf"for (?:the )?county of {name}\b",
             top, re.I | re.M,
         ):
             courts.add(circuit)
@@ -203,7 +210,29 @@ def court_from_header(header):
     return circuit if circuit in CIRCUITS else None
 
 
-def has_publisher_date(front, header, tail_pages, when, county, *, archive_layouts=False):
+def signed_consent_date(tail_pages, cover_judges, exact):
+    """Bind a consent judgment date to an electronic signature of its caption judge."""
+    if not cover_judges:
+        return False
+    judges = "|".join(r"[ \t]+".join(map(re.escape, name.split())) for name in sorted(cover_judges))
+    signer = re.compile(rf"(?i)/s/[ \t]*(?:{judges})(?=[ \t]{{2,}}|[ \t]*$)")
+    disposition = re.compile(r"(?im)^[ \t]*(?:it is )?so ordered(?: and adjudged)?[. \t]*$")
+    dated = re.compile(rf"(?i)(?:^\s*|\bdated[ \t]*:[ \t]*){exact}")
+    for page in tail_pages:
+        ruling = disposition.search(page)
+        if not ruling:
+            continue
+        # Limit the check to the disposition's signature block, before counsel's consent.
+        block = re.split(r"(?im)^[ \t]*(?:we stipulate|approved as to|consented to by)\b",
+                         page[ruling.end():], maxsplit=1)[0][:500]
+        lines = [line for line in block.splitlines() if line.strip()]
+        for index, line in enumerate(lines):
+            if signer.search(line) and any(dated.search(part) for part in lines[max(0, index - 1):index + 2]):
+                return True
+    return False
+
+
+def has_publisher_date(front, header, tail_pages, when, county, *, archive_layouts=False, require_issued=False):
     month = when.strftime("%B")
     abbreviated = when.strftime("%b")
     word = rf"(?:{month}|{abbreviated}\.?)"
@@ -273,6 +302,8 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
     judge_name = r"[a-z][a-z.'’-]*(?:[ \t]+[a-z][a-z.'’-]*){1,3}"
     titled_judge = re.compile(rf"\b(?:h?onorable|hon\.)[ \t]+({judge_name})", re.I)
     cover_judges = {" ".join(name.casefold().split()) for name in titled_judge.findall(stamped)}
+    if require_issued:
+        return official_stamp or signed_consent_date(tail_pages, cover_judges, exact)
     labelled_date = re.compile(
         rf"^[ \t]*date(?:d)?[ \t]*:[ \t]*(?:{exact}|"
         rf"{word}[ \t]+0?{spaced_day}{date_comma}[ \t]+{year})[ \t]*$",
@@ -326,7 +357,7 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
     )
 
 
-def filing_date(front, header, tail_pages, listed, county):
+def filing_date(front, header, tail_pages, listed, county, *, require_issued=False):
     """Bind a verified original date to a later public catalogue entry."""
     if not isinstance(listed, date):
         raise InvalidDocumentError("Michigan original has no catalogue date to verify")
@@ -334,11 +365,12 @@ def filing_date(front, header, tail_pages, listed, county):
     # Preserve the date already supported by the standard court templates.
     # An additional clerk stamp can reflect later filing of a signed decision.
     for archive_layouts in (False, True):
-        if has_publisher_date(front, header, tail_pages, listed, county, archive_layouts=archive_layouts):
+        options = {"archive_layouts": archive_layouts, "require_issued": require_issued}
+        if has_publisher_date(front, header, tail_pages, listed, county, **options):
             return listed
         verified = [
             day for day in candidates
-            if has_publisher_date(front, header, tail_pages, day, county, archive_layouts=archive_layouts)
+            if has_publisher_date(front, header, tail_pages, day, county, **options)
         ]
         if len(verified) == 1:
             return verified[0]
@@ -380,7 +412,8 @@ def identify_original(row, text):
     if len(document) > len(expected) and re.search(r"\bconsolidated (?:with|cases?)\b", header, re.I):
         expected.update(document)
 
-    when = filing_date(front, header, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit])
+    when = filing_date(front, header, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit],
+                       require_issued=bool(heading.group("consent")))
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
     docket = ", ".join(next(iter(spellings)) for key, spellings in document.items() if key in expected)
