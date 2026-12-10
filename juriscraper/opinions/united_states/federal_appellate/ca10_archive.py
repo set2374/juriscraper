@@ -1,15 +1,22 @@
 """Tenth Circuit opinions from the court's public dated search."""
 
+import asyncio
 import re
 from datetime import datetime, timedelta
+from time import monotonic
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 
 from typing_extensions import override
 
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
-ARCHIVE = "https://www.ca10.uscourts.gov/opinion/search"
+ARCHIVE_HOST = "www.ca10.uscourts.gov"
+ORIGIN = f"https://{ARCHIVE_HOST}"
+ARCHIVE = f"{ORIGIN}/opinion/search"
+ROBOTS = f"{ORIGIN}/robots.txt"
+DEFAULT_CRAWL_DELAY = 10
 MIN_DATE = "field_opinion_date_value[min][date]"
 MAX_DATE = "field_opinion_date_value[max][date]"
 OPINION_PDF = re.compile(
@@ -34,6 +41,72 @@ class Site(OpinionSiteLinear):
         }
         self.url = f"{ARCHIVE}?{urlencode(self.date_filters)}"
         self.status = "Unknown"
+        self._policy = None
+        self._request_interval = DEFAULT_CRAWL_DELAY
+        self._next_request_at = 0.0
+        self._request_lock = asyncio.Lock()
+
+    @override
+    async def _download(self, request_dict=None):
+        if self._policy is None and not self.test_mode_enabled():
+            await self._load_publisher_policy()
+        return await super()._download(request_dict)
+
+    async def _load_publisher_policy(self):
+        client = self.request["session"]
+        # The RSS source may have contacted the same court earlier in the sweep.
+        await asyncio.sleep(DEFAULT_CRAWL_DELAY)
+        requested_at = monotonic()
+        response = await client.get(
+            ROBOTS,
+            headers=self.request["headers"],
+            follow_redirects=False,
+            timeout=15,
+        )
+        await self._require_public_response(response)
+        policy = RobotFileParser(ROBOTS)
+        if response.status_code in (404, 410):
+            if re.search(r"captcha|access denied", response.text, re.I):
+                raise ValueError("The Tenth Circuit publisher declined collection")
+            policy.parse([])
+        else:
+            response.raise_for_status()
+            if len(response.content) > 100_000 or not re.search(
+                r"(?im)^\s*user-agent:", response.text,
+            ):
+                raise ValueError("The Tenth Circuit robots policy is indeterminate")
+            policy.parse(response.text.splitlines())
+        delays = [
+            delay
+            for agent in (self.user_agent, "CourtListener")
+            if (delay := policy.crawl_delay(agent)) is not None
+        ]
+        self._request_interval = max(delays, default=DEFAULT_CRAWL_DELAY)
+        self._next_request_at = requested_at + self._request_interval
+        self._policy = policy
+        client.event_hooks["request"].append(self._space_publisher_request)
+        client.event_hooks["response"].append(self._require_public_response)
+
+    async def _space_publisher_request(self, request):
+        url = str(request.url)
+        agent = request.headers.get("User-Agent", self.user_agent)
+        if (
+            (request.url.scheme, request.url.host, request.url.port)
+            != ("https", ARCHIVE_HOST, None)
+            or not self._policy.can_fetch(agent, url)
+        ):
+            raise ValueError("The Tenth Circuit robots policy excludes this request")
+        async with self._request_lock:
+            await asyncio.sleep(max(0, self._next_request_at - monotonic()))
+            self._next_request_at = monotonic() + self._request_interval
+
+    @staticmethod
+    async def _require_public_response(response):
+        if response.status_code in (401, 403, 429) or any(
+            name in response.headers
+            for name in ("retry-after", "cf-mitigated", "x-amzn-waf-action")
+        ):
+            raise ValueError("The Tenth Circuit publisher declined collection")
 
     @override
     async def _process_html(self) -> None:
