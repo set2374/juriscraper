@@ -16,3 +16,7 @@ Root-Cause Review:
 - Fix strategy: Bind the short number to the Commonwealth criminal caption and validate order references within the same docket. Recognize the adjacent-line Lycoming court heading that was printed without a connective. Use the printed short year for identity and consider longer forms as possible docket claimants.
 - Regression test: Lycoming register fixtures assert the parsed short number, conflicting docket and division rejection, policy hold, and exact alias boundaries. EX131 additionally ran native archive replay and PostgreSQL alias cases.
 - Blast radius: The Lycoming source module only. Existing court policy, other scraper modules, provider watermarks, and vector inventory remain outside the change. Activation should bind to the tested revision and exact source offer.
+
+## Release composition
+
+The scheduled sweep resolves its source package through the highest-priority systemd drop-in. Its Michigan-labelled package is a combined release, with Lycoming signed-date and equity/mandamus caption support already present. Build this release by retaining that runtime package and registry and replacing only its Lycoming module with the verified fork revision. Compare the complete old and new scraper trees, check the signed-court-caption controls together, and preserve the old drop-in and package for rollback.
