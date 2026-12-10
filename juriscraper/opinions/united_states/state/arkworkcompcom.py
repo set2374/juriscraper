@@ -1,0 +1,157 @@
+"""Public ALJ decisions of the Arkansas Workers' Compensation Commission."""
+
+import asyncio
+import re
+from datetime import datetime
+from urllib.parse import urlsplit, urlunsplit
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+
+ORIGIN = "https://labor.arkansas.gov"
+CATALOGUE = f"{ORIGIN}/workers-comp/awcc-opinions"
+MONTHS = (
+    "January|February|March|April|May|June|July|August|September|October|November|December"
+)
+DATE = (
+    rf"(?:(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s+(?:{MONTHS})\s+\d{{4}})"
+)
+LISTED_DATE = re.compile(rf"({DATE})$", re.I)
+COVER_DATE = re.compile(rf"\b(?:OPINION(?: AND ORDER)?|ORDER) FILED\s+({DATE})\b", re.I)
+CLAIM = r"[A-Z]\d{6}"
+CLAIMS = rf"{CLAIM}(?:\s*(?:,\s*(?:&|and)?|&|and)\s*{CLAIM})*"
+COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|WCC NOS?\.?|AWCC FILE №)\s*:?\s*({CLAIMS})\b", re.I)
+ROWS = "//ul[contains(concat(' ', normalize-space(@class), ' '), ' month-list ')]/li/a[@href]"
+# Native intake already stored these seven exact, independently verified originals.
+PILOT_DIGESTS = {
+    "GILLEY_MARK_H600060_20261202.pdf": "acc48265318a06ba56ec328996881051e1a3e216126ddad6b2acd1984bd425ea",
+    "TAYLOR_CHERYL_H503466_20261201.pdf": "dd3bfd356b77ba51c6500135c9df652d119dec735d7e9de24d7ded12375fd06c",
+    "BOLDEN_TERENCE_H406798_20261203.pdf": "761de7a9c42ba41043deef576d668f7dcdeda431ec8f3eb2e735b3b27d5daa3f",
+    "KING_JOSHUA_H600157_20261203.pdf": "bfc85831f1104c3f52a24b16709d2844e64d2155bc8ffd37657886844a3e7162",
+    "Vick_Jasper_H506540_20261203.pdf": "dc2e21a016b0f2685cd18e8b00b13c44b2e6a3b9d5411ca8b9da02b3e1cbcd73",
+    "Russell_Timothy_H601688_20261207.pdf": "28035b1a4c826758f9dcddbb19eeb0dada579f9607f76feb3cdf489e54c8b178",
+    "Mueller_Betty_H401671_H402846_20261113.pdf": "102606ab403bb65ddea81e4da314f38c71d4e80a5d81d4f2f2b118a0372f53ad",
+}
+
+
+def filed_date(value):
+    value = value.replace(",", "")
+    pattern = "%d %B %Y" if value[0].isdigit() else "%B %d %Y"
+    return datetime.strptime(value, pattern).date()
+
+
+def canonical_docket(value):
+    if not re.fullmatch(CLAIMS, value, re.I):
+        raise InvalidDocumentError("Arkansas Commission claim numbers are ambiguous")
+    claims = re.findall(CLAIM, value.upper())
+    if len(claims) != len(set(claims)):
+        raise InvalidDocumentError("Arkansas Commission repeats a claim number")
+    return " & ".join(sorted(claims))
+
+
+def caption_words(value):
+    return " ".join(re.findall(r"[A-Z0-9]+", value))
+
+
+class Site(PublisherOriginalSite):
+    archive_name = "Arkansas Workers' Compensation Commission"
+    origin = ORIGIN
+    catalogue = f"{CATALOGUE}/administrative-law-judge-opinions/"
+    pdf_path = re.compile(r"wp-content/uploads/[^/]+\.pdf", re.I)
+    expected_cover_role = "ADMINISTRATIVE LAW JUDGE"
+    publisher_checkpoint_listing_lag_days = 0
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.status = "Unknown"
+        # The publisher puts Crawl-delay before its user-agent groups.
+        self.request_delay = 10
+
+    async def _download(self, request_dict=None):
+        if self.rules is None and not self.test_mode_enabled():
+            await asyncio.sleep(self.request_delay)
+        return await super()._download(request_dict)
+
+    def _process_html(self):
+        self.listed = {}
+        conflicting = set()
+        for anchor in self.html.xpath(ROWS):
+            try:
+                case = self.listing(anchor)
+            except (InvalidDocumentError, ValueError):
+                self.publisher_original_hold_count += 1
+                continue
+            url = case["url"]
+            if url in conflicting:
+                continue
+            prior = self.listed.setdefault(url, case)
+            if prior != case:
+                # Keep the rest of the register usable when one URL is ambiguous.
+                conflicting.add(url)
+                del self.listed[url]
+                self.publisher_original_hold_count += 1
+        self.cases.extend(self.listed.values())
+        if not self.cases:
+            raise InvalidDocumentError("Arkansas Commission catalogue contains no verified listing rows")
+
+    def listing(self, anchor):
+        fields = [" ".join(field.split()) for field in anchor.xpath("text()") if field.strip()]
+        parts = urlsplit(anchor.get("href"))
+        if parts.netloc not in {"labor.arkansas.gov", "www.labor.arkansas.gov"}:
+            raise InvalidDocumentError("Arkansas Commission listing links to a different publisher")
+        url = urlunsplit(parts._replace(netloc="labor.arkansas.gov"))
+        if len(fields) != 3 or not fields[1].startswith("AWCC#") or not self.archive_contains_url(url):
+            raise InvalidDocumentError("Arkansas Commission listing lacks claim or original metadata")
+        filed = LISTED_DATE.search(fields[2])
+        name = re.sub(r"\s+VS\.\s+", " v. ", fields[0], flags=re.I)
+        if not filed or " v. " not in name:
+            raise InvalidDocumentError("Arkansas Commission listing lacks filing date or caption")
+        return {
+            "name": name,
+            "docket": canonical_docket(fields[1].removeprefix("AWCC#").strip()),
+            "date": filed_date(filed[1]),
+            "url": url,
+            "status": self.status,
+        }
+
+    @staticmethod
+    def publisher_original_aliases(url):
+        return (
+            url.replace("https://labor.arkansas.gov/", "https://www.labor.arkansas.gov/", 1),
+        )
+
+    @staticmethod
+    def publisher_docket_family(docket):
+        claims = "|".join(map(re.escape, docket.split(" & ")))
+        return rf"(^|[^A-Z0-9])({claims})($|[^A-Z0-9])"
+
+    def publisher_checkpoint_matches(self, url, docket, filed):
+        row = self.listed.get(url)
+        return row is not None and (row["docket"], row["date"]) == (docket, filed)
+
+    def publisher_checkpoint_sha256(self, url):
+        if url in self.listed:
+            filename = url.removeprefix(f"{ORIGIN}/wp-content/uploads/")
+            return PILOT_DIGESTS.get(filename)
+
+    def identify_publisher_document(self, item, text):
+        cover = " ".join(text[:3200].replace("’", "'").upper().split())
+        identity = COVER_CLAIMS.search(cover)
+        filing = COVER_DATE.search(cover)
+        claimant = caption_words(item["case_names"].upper().split(" V. ", 1)[0])
+        if (
+            "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" not in cover
+            or self.expected_cover_role not in cover
+            or not claimant
+            or not re.search(rf"\b{re.escape(claimant)}\b", caption_words(cover[:900]))
+            or not identity or not filing
+        ):
+            raise InvalidDocumentError("Arkansas Commission original lacks matching issuing or claimant identity")
+        docket = canonical_docket(identity[1])
+        filed = filed_date(filing[1])
+        if (docket, filed) != (item["docket_numbers"], item["case_dates"]):
+            raise InvalidDocumentError("Arkansas Commission original and catalogue disagree on claim or filing date")
+        if "NOT DESIGNATED FOR PUBLICATION" in cover[:160]:
+            item["precedential_statuses"] = "Unpublished"
+        return docket, filed

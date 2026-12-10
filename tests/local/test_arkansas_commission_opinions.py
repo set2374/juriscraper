@@ -1,0 +1,96 @@
+from datetime import date
+
+import pytest
+from lxml import html
+
+from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.opinions.united_states.state import arkworkcompcom, arkworkcompcom_fc
+
+
+def listing_row(docket="H506540 &amp; H507029", day="December 03, 2026", host="www.labor.arkansas.gov"):
+    return (
+        f'<li><a href="https://{host}/wp-content/uploads/official.pdf">'
+        f"VICK VS. MARTIN BROWER CO., LLC<br>AWCC# {docket}<br>{day}</a></li>"
+    )
+
+
+def parsed_site(module, rows):
+    site = module.Site()
+    site.html = html.fromstring(f'<ul class="month-list">{rows}</ul>')
+    site._process_html()
+    return site
+
+
+def native_item(site):
+    row = site.cases[0]
+    return {
+        "download_urls": row["url"],
+        "docket_numbers": row["docket"],
+        "case_dates": row["date"],
+        "case_names": row["name"],
+        "precedential_statuses": row["status"],
+    }
+
+
+def cover(day="3 December 2026", claim="H506540 & H507029", party="JASPER L. VICK",
+          role="ADMINISTRATIVE LAW JUDGE", notice=""):
+    return f"""{notice}
+    BEFORE THE ARKANSAS WORKERS’ COMPENSATION COMMISSION
+    WCC NOS. {claim}
+    {party}, EMPLOYEE CLAIMANT
+    MARTIN BROWER CO., LLC, EMPLOYER RESPONDENT
+    OPINION FILED {day}
+    Hearing before the {role}
+    """
+
+
+def test_arkansas_joint_claims_and_canonical_original():
+    site = parsed_site(arkworkcompcom, listing_row())
+    item = native_item(site)
+    assert site.request_delay == 10
+    assert item["download_urls"] == "https://labor.arkansas.gov/wp-content/uploads/official.pdf"
+    assert site.publisher_original_aliases(item["download_urls"]) == (
+        "https://www.labor.arkansas.gov/wp-content/uploads/official.pdf",
+    )
+    assert site.identify_publisher_document(item, cover()) == ("H506540 & H507029", date(2026, 12, 3))
+    assert item["precedential_statuses"] == "Unknown"
+    assert site.publisher_checkpoint_matches(item["download_urls"], item["docket_numbers"], item["case_dates"])
+
+
+@pytest.mark.parametrize("changes", [
+    {"day": "December 03, 2027"}, {"day": "December 11, 2026"},
+    {"claim": "H506540"}, {"party": "DIFFERENT CLAIMANT"}, {"role": "FULL COMMISSION"},
+])
+def test_arkansas_conflicting_originals_are_held(changes):
+    site = parsed_site(arkworkcompcom, listing_row())
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(native_item(site), cover(**changes))
+
+
+def test_arkansas_holds_broken_publisher_links_and_preserves_publication_status():
+    bad_row = listing_row(host="example.com").replace("official.pdf", "alternate.pdf")
+    site = parsed_site(arkworkcompcom_fc, bad_row + listing_row())
+    assert site.publisher_original_hold_count == 1
+    item = native_item(site)
+    assert site.identify_publisher_document(item, cover(role="FULL COMMISSION", notice="NOT DESIGNATED FOR PUBLICATION"))
+    assert item["precedential_statuses"] == "Unpublished"
+
+
+def test_arkansas_conflicting_url_does_not_block_the_complete_register():
+    valid = listing_row().replace("official.pdf", "other-original.pdf")
+    conflict = listing_row(docket="H700100")
+    site = parsed_site(arkworkcompcom_fc, listing_row() + conflict + listing_row() + valid)
+    assert site.publisher_original_hold_count == 1
+    assert set(site.listed) == {"https://labor.arkansas.gov/wp-content/uploads/other-original.pdf"}
+
+
+def test_arkansas_three_claims_match_independent_of_order_and_punctuation():
+    site = parsed_site(arkworkcompcom, listing_row(docket="H601000, H501000, &amp; H502000"))
+    item = native_item(site)
+    assert site.identify_publisher_document(
+        item, cover(claim="H501000 and H502000 and H601000")
+    ) == ("H501000 & H502000 & H601000", date(2026, 12, 3))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(
+            item, cover(claim="H501000, H502000, & H502000")
+        )
