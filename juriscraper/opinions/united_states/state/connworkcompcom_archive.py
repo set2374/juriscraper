@@ -20,12 +20,21 @@ PDF = re.compile(rf"{MEDIA}(201[3-9])/[a-z0-9_-]+\.pdf", re.I)
 REVISION = re.compile(r"[a-f0-9]{32}", re.I)
 HISTORICAL_DOCKET = re.compile(r"(\b\d{4})\s+CRB[ -](?=\d{1,2}-\d{2}-\d{1,2}\b)", re.I)
 CAPTION_SEPARATOR = re.compile(r"\s+v\.\s+", re.I)
+COVER_END = re.compile(r"^[ \t]*(?:APPEARANCES[ \t]*:|(?:REMAND )?ORDER[ \t]*$)", re.I | re.M)
 
 
 def archive_identity(value):
     if len(board.FILED.findall(value)) != 1:
         raise InvalidDocumentError("Connecticut archive lacks a single filing date")
-    return board.dates_and_dockets(HISTORICAL_DOCKET.sub(r"\1 CRB-", value))
+    dockets, filed = board.dates_and_dockets(HISTORICAL_DOCKET.sub(r"\1 CRB-", value))
+    normalized = []
+    for docket in dockets.split(", "):
+        number, _, suffix = docket.partition(" CRB-")
+        district, year, month = map(int, suffix.split("-"))
+        normalized.append(f"{number} CRB-{district}-{year:02d}-{month}")
+    if len(normalized) != len(set(normalized)):
+        raise InvalidDocumentError("Connecticut archive repeats a normalized docket")
+    return ", ".join(normalized), filed
 
 
 def words(value):
@@ -141,8 +150,9 @@ class Site(PublisherOriginalSite):
         return await super().download_content(download_url, doctor_is_available, media_root)
 
     def identify_publisher_document(self, item, text):
-        cover, separator, _ = board.printable(text[:4500]).upper().partition("APPEARANCES:")
-        if not separator or "COMPENSATION REVIEW BOARD" not in cover or "COMMISSION" not in cover:
+        parts = COVER_END.split(text[:4500], maxsplit=1)
+        cover = board.printable(parts[0]).upper()
+        if len(parts) != 2 or "COMPENSATION REVIEW BOARD" not in cover or "COMMISSION" not in cover:
             raise InvalidDocumentError("Connecticut archive original lacks its confirmed tribunal")
         cover_words = set(words(cover).split())
         if not all(

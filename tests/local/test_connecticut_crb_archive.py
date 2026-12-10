@@ -38,7 +38,7 @@ def test_consolidated_pdf_preserves_distinct_dockets_and_confirms_the_cover():
     site.claimants = {ORIGINAL: claimants}
     site.listed = {ORIGINAL: case}
     item = {"download_urls": ORIGINAL, "docket_numbers": case["docket"], "case_dates": FILED}
-    cover = "Case no. 5751 CRB-2-12-5, 5752 CRB-2-12-5. Compensation Review Board. Workers' Compensation Commission. Jordan Salazar and Alex Ng. August 8, 2013. APPEARANCES: Counsel"
+    cover = "Case no. 5751 CRB-2-12-5, 5752 CRB-2-12-5. Compensation Review Board. Workers' Compensation Commission. Jordan Salazar and Alex Ng. August 8, 2013.\nAPPEARANCES: Counsel"
     assert site.identify_publisher_document(item, cover) == (case["docket"], FILED)
     assert site.publisher_checkpoint_matches(ORIGINAL, case["docket"], FILED)
     for changed in (
@@ -47,6 +47,23 @@ def test_consolidated_pdf_preserves_distinct_dockets_and_confirms_the_cover():
     ):
         with pytest.raises(InvalidDocumentError):
             site.identify_publisher_document(item, changed)
+
+
+@pytest.mark.parametrize("heading", ["ORDER", "REMAND ORDER"])
+def test_short_signed_orders_share_the_same_dated_numeric_docket_identity(heading):
+    site = Site()
+    page = html.fromstring(row("Salazar", "5751 CRB-02-12-05"))
+    candidates, = site.annual_rows(2013, REGISTER, page).values()
+    case, claimants = site.consolidate(candidates)
+    site.claimants = {ORIGINAL: claimants}
+    cover = (
+        "Case no. 5751 CRB-2-12-5. Compensation Review Board. Workers' Compensation Commission."
+        f" Salazar. August 8, 2013.\n {heading}\nLater citation with another date July 24, 2012."
+    )
+    item = {"download_urls": ORIGINAL, "docket_numbers": case["docket"], "case_dates": FILED}
+    assert site.identify_publisher_document(item, cover) == ("5751 CRB-2-12-5", FILED)
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, cover.replace("CRB-2-12-5", "CRB-2-12-6"))
 
 
 @pytest.mark.parametrize(

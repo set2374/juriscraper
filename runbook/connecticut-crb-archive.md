@@ -16,3 +16,11 @@ Root Cause Review:
 - Fix strategy: Enforce the invariant that published annual rows and PDF covers describe the same dated document before native ingestion. Combine compatible distinct dockets and hold conflicting, invalid, or unconfirmed editions.
 - Regression test: Replay all seven retained registers and the six independently verified originals on EX131. Test disallowed URL revisions and deliberately contradictory identity.
 - Blast radius: One optional native source feeding the existing Board court. Preserve trusted existing editions and use the standard readback and parity checks before claiming coverage.
+
+The first live sample also showed two verified publisher formats. Short signed
+Board orders use a standalone `ORDER` or `REMAND ORDER` heading in place of
+the appearances block. Some catalogue dockets pad a numeric component with a
+leading zero even when the same component appears unpadded on the signed cover.
+Bind these formats to the same strict tribunal, claimant, docket and filing
+date checks. Reconcile both forms of a numeric docket before comparing the
+edition, while holding changes to its numeric values or filing date.
