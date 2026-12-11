@@ -125,7 +125,7 @@ def test_new_original_keeps_county_specific_identity_and_exact_bytes(monkeypatch
 
     monkeypatch.setattr(site, "collect_catalogue", collect)
     monkeypatch.setattr(site, "reviewed_archive", lambda: {
-        "originals": {}, "aliases": {}, "holds": {}, "incorrect_post_ids": [],
+        "originals": {}, "aliases": {}, "holds": {}, "mislinked_posts": {},
     })
     monkeypatch.setattr(site, "extract_publisher_text", extract)
     monkeypatch.setattr(PublisherOriginalSite, "download_content", download)
@@ -157,3 +157,31 @@ def test_four_venues_are_in_native_nightly_import_registry():
     assert sorted(name for name in modules if name.startswith(prefix)) == [
         prefix + suffix for suffix in ("ind", "mar", "oke", "stl")
     ]
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_incorrect_link_hold_follows_the_bad_url_and_clears_on_replacement(monkeypatch, corrected):
+    from juriscraper.opinions.united_states.state.flacirct19stl import Site as SaintLucie
+
+    site = SaintLucie()
+    replacement = "https://www.circuit19.org/wp-content/uploads/corrected.pdf"
+    rows = site.page_rows(fromstring(card(1, url=replacement if corrected else PDF_URL)))
+
+    async def collect():
+        return rows
+
+    async def reject_unexpected_download(*args):
+        pytest.fail("The reviewed catalogue identity does not require discovery")
+
+    monkeypatch.setattr(site, "collect_catalogue", collect)
+    monkeypatch.setattr(site, "download_content", reject_unexpected_download)
+    receipt = {
+        "county": "stl", "post_ids": [1], "caption": "Carver v. Appleton",
+        "docket": "25-AP-04", "date": "2026-03-19", "sha256": sha256(PDF).hexdigest(),
+    }
+    monkeypatch.setattr(site, "reviewed_archive", lambda: {
+        "originals": {rows[0].url: receipt}, "aliases": {}, "holds": {},
+        "mislinked_posts": {"1": PDF_URL},
+    })
+    asyncio.run(site._process_html())
+    assert site.publisher_original_hold_count == (0 if corrected else 1)

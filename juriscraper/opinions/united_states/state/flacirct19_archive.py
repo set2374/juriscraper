@@ -271,7 +271,6 @@ class NineteenthCircuitArchive(PublisherOriginalSite):
         expected = packet["originals"]
         self.aliases = packet["aliases"]
         holds = packet["holds"]
-        reviewed_posts = {row.post_id for row in rows}
         by_url = defaultdict(list)
         for row in rows:
             if row.url:
@@ -313,7 +312,10 @@ class NineteenthCircuitArchive(PublisherOriginalSite):
             for url, receipt in expected.items()
         )
         if self.county == "stl":
-            self.publisher_original_hold_count += len(set(packet["incorrect_post_ids"]) & reviewed_posts)
+            mislinked_posts = packet["mislinked_posts"]
+            self.publisher_original_hold_count += sum(
+                row.url == mislinked_posts.get(str(row.post_id)) for row in rows
+            )
 
     async def audit_excluded_publication(self, url, entries, holds):
         if url in holds:
