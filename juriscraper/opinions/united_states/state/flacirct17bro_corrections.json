@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "corrections": {
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/ORDER-FOR-MOTION-FOR-WRITTEN-OPINION-AND-LEAVE-TO-FILE-RECONSIDERATION-ON-CORAL-SPRINGS-V-HEF-VENTURES-DENY-final.pdf": {
+      "docket": "CACE21-009275",
+      "catalogue_date": "2022-06-02",
+      "filed_date": "2022-06-21",
+      "pdf_sha256": "65e0161c11ad0982577c45113ff42fa7357fd6985ca9c5818232b3680707abe2",
+      "withdrawn": false
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/CAC21015508-Hallendale-Beach-v.-Piertro-Roccisano-et-al-Order-Granting-Writ-Final-granted.pdf": {
+      "docket": "CACE21-015508, CACE21-015516",
+      "catalogue_date": "2022-02-22",
+      "filed_date": "2022-02-18",
+      "pdf_sha256": "8ca787d50e6c485ea625c5048374a03d801d8ad0b1d78175de0c7b395ddaf355",
+      "withdrawn": false
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/Order-TEDRIC-THOMPSON-v-BROWRD-COUNTY-Opinion-AFFIRMED-final.pdf": {
+      "docket": "CACE22-011731",
+      "catalogue_date": "2023-05-21",
+      "filed_date": "2023-05-18",
+      "pdf_sha256": "ac55867e7e356bd4f7eba04120fdfc7ca6acfa93c73cf12674adf7873b817bc3",
+      "withdrawn": false
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/12/CACE23-021028-Investment-Managment-Marla-LLC-v.-Town-of-Southwest-Ranches-Opinion2Final.pdf": {
+      "docket": "CACE23-021028",
+      "catalogue_date": "2024-08-22",
+      "filed_date": "2024-11-21",
+      "pdf_sha256": "81cf5010608d599832597b757d9c0f9c51ce54b16128b958292f5fd902a3d566",
+      "withdrawn": false
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/12/CACE23-021028-Investment-Management-Marla-v.-Town-of-SW-Ranches-final-1.pdf": {
+      "docket": "CACE23-021028",
+      "catalogue_date": "2024-08-16",
+      "filed_date": "2024-08-22",
+      "pdf_sha256": "67fc82411f08cc85d4563a6066bedcf431fe8a933ddacdca3a281ff502319538",
+      "withdrawn": true
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/12/CACE23-021028-Investment-Managment-Marla-LLC-v.-Town-of-Southwest-Ranches-MWOFinal.pdf": {
+      "docket": "CACE23-021028",
+      "catalogue_date": "2024-02-21",
+      "filed_date": "2024-11-25",
+      "pdf_sha256": "33e2e586b4954d21bb29f1b2121ec351d4cfbc586a4b416b0817cda875725f60",
+      "withdrawn": false
+    }
+  }
+}

@@ -5,6 +5,8 @@ import json
 import os
 import re
 from datetime import date, datetime
+from hashlib import sha256
+from pathlib import Path
 from time import monotonic
 
 from httpx import AsyncClient
@@ -12,6 +14,7 @@ from lxml.html import fromstring
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
+from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.PublisherOriginalSite import AGENT, PublisherOriginalSite
 
 ORIGIN = "https://www.17th.flcourts.org"
@@ -23,7 +26,7 @@ COLUMNS = (
 CACE = r"CACE[ -]?(\d{2})[-O]?(\d{5,7})"
 AC = r"(\d{2})-?(\d{1,7})AC\s*(\d{1,2})([A-Z])"
 DOCKET = re.compile(rf"\b(?:{CACE}|{AC})\b", re.I)
-FILED = re.compile(r"\bE-Filed\s+(\d{1,2}/\d{1,2}/20\d{2})\b", re.I)
+FILED = re.compile(r"\bE-Filed\s+(\d(?: *\d)? */ *\d(?: *\d)? */ *20\d{2})\b", re.I)
 PRIVATE = re.compile(
     r"\b[A-Z]\d{3}\s*-\s*\d{3}\s*-\s*\d{2}\s*-\s*\d{3}\s*-?\s*\d\b"
     r"|\b\d{3}-\d{2}-\d{4}\b"
@@ -31,7 +34,7 @@ PRIVATE = re.compile(
     re.I,
 )
 COURT = re.compile(
-    r"(?:SEVENTEENTH|17TH)\s*JUDICIAL\s+CIRCUIT\s+IN\s+AND\s+FOR\s+BROWARD\s+COUNTY",
+    r"(?:SEVENTEENTH|17TH)\s*JUDICIAL\s+CIRCU[\s-]*IT\s+IN\s+AND\s+FOR\s+BROWARD\s+COUNTY",
     re.I,
 )
 
@@ -74,8 +77,31 @@ class Site(PublisherOriginalSite):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.status = "Unknown"
+        self.reviewed_corrections = {}
+
+    def read_reviewed_corrections(self):
+        path = Path(__file__).with_name("flacirct17bro_corrections.json")
+        try:
+            corrections = read_catalogue_correction_packet(str(path))
+            for url, row in corrections.items():
+                docket = row["docket"]
+                if (
+                    not self.archive_contains_url(url)
+                    or docket_numbers(docket.replace(", ", " and ")) != docket
+                    or not re.fullmatch(r"[0-9a-f]{64}", row["pdf_sha256"])
+                    or any(
+                        date.fromisoformat(row[key]).isoformat() != row[key]
+                        for key in ("catalogue_date", "filed_date")
+                    )
+                    or type(row["withdrawn"]) is not bool
+                ):
+                    raise ValueError("Invalid reviewed original")
+            return corrections
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
+            raise InvalidDocumentError("Broward docket and date corrections could not be verified") from error
 
     async def _process_html(self):
+        self.reviewed_corrections = self.read_reviewed_corrections()
         script, = self.html.xpath('//script[@id="dlp-folders-js-before"]/text()')
         prefix = "var dlp_folders_params ="
         declaration = next((line for line in script.splitlines() if line.lstrip().startswith(prefix)), None)
@@ -165,11 +191,28 @@ class Site(PublisherOriginalSite):
             except InvalidDocumentError:
                 self.publisher_original_hold_count += 1
                 continue
-            yield {"name": name, "docket": docket, "date": published, "url": next(iter(urls))}
+            url, = urls
+            if correction := self.reviewed_corrections.get(url):
+                if (
+                    correction["withdrawn"]
+                    or correction["docket"] != docket
+                    or published.isoformat() not in {correction["catalogue_date"], correction["filed_date"]}
+                ):
+                    self.publisher_original_hold_count += 1
+                    continue
+                published = date.fromisoformat(correction["filed_date"])
+            yield {"name": name, "docket": docket, "date": published, "url": url}
 
     @staticmethod
     def publisher_original_aliases(url):
         return ()
+
+    async def download_content(self, download_url, doctor_is_available=True, media_root=""):
+        original = await super().download_content(download_url, doctor_is_available, media_root)
+        correction = self.reviewed_corrections.get(download_url)
+        if correction and sha256(original).hexdigest() != correction["pdf_sha256"]:
+            raise InvalidDocumentError("Broward reviewed original has changed")
+        return original
 
     async def qualify_publisher_original(self, item, original):
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
@@ -196,12 +239,15 @@ class Site(PublisherOriginalSite):
         if not isinstance(text, str) or PRIVATE.search(text):
             raise InvalidDocumentError("Broward original requires privacy or extraction review")
         face = " ".join(text.split("\f", 1)[0].split())[:1300]
-        stamps = set(FILED.findall(face[:230]))
+        stamps = {stamp.replace(" ", "") for stamp in FILED.findall(face[:230])}
+        try:
+            filed_dates = {datetime.strptime(stamp, "%m/%d/%Y").date() for stamp in stamps}
+        except ValueError as error:
+            raise InvalidDocumentError("Broward original has an invalid e-file stamp") from error
         observed = {docket_number(match) for match in DOCKET.finditer(face[:870])}
         expected = set(item["docket_numbers"].split(", "))
         if (
-            not COURT.search(face[:470]) or len(stamps) != 1
-            or datetime.strptime(next(iter(stamps)), "%m/%d/%Y").date() != item["case_dates"]
+            not COURT.search(face[:470]) or filed_dates != {item["case_dates"]}
             or not expected <= observed
         ):
             raise InvalidDocumentError("Broward original lacks matching court, docket and filing date")

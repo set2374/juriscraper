@@ -16,3 +16,22 @@ Root-Cause Review:
 - Fix strategy: Register the public source through the native state module list, extend the archive parser, and apply the existing original-verification invariant to court heading, docket, filing stamp, and page extraction. The archive provides no precedential designation.
 - Regression test: `tests/local/test_broward_appellate_archive.py` covers formatted and compact dockets, mismatched case metadata, private identifiers, denial, and partial tables. The EX131 replay fixture exercises six annual responses and published originals from 2025 and 2026.
 - Blast radius: This adds one source for Broward Circuit. The previous active scraper pin remains the rollback point. Scheduled activation requires verification against the deployed court and existing intake checkpoints.
+
+## Review of filing dates and editions
+
+Native-Code-First Review:
+- Need: Recover decisions held because the catalogue publication date differs from the filed date or PDF extraction splits the filing stamp.
+- Search: Checked the protected correction reader in `juriscraper/lib/utils.py`, its Carbon implementation in `juriscraper/opinions/united_states/state/pactcomplcarbon.py`, and the installed Doctor extraction endpoint and native writer on EX131.
+- Native option: Reuse the existing correction reader, source transport, full-page extraction, storage and checkpoint pipeline.
+- Gap: Broward uses publication dates in the catalogue and places the filed date in the PDF. Extracted court headings and month or day digits can contain embedded whitespace or a line hyphen.
+- Decision: Extend the existing original qualifier to normalize those filing-stamp layouts and use checksum-bound corrections for documented date conflicts.
+- Duplication check: The scheduler, storage, duplicate matching and indexing remain in the existing native pipeline.
+
+Root-Cause Review:
+- Symptom: The first sweep held nine Broward originals for date or edition identity.
+- Root cause: The source catalogue date sometimes described a different publication event. The normal parser also missed filing stamps with split characters.
+- Evidence: The exact archived PDF digests and the court's e-file stamps bind eight orders to verified filing dates. The November 21, 2024 amended order expressly withdraws the August 22 order in the same docket.
+- Scope: The affected class is public Broward appellate orders bound to the listed URL, docket and original bytes. Changed editions, unverifiable dates, privacy holds and withdrawn opinions continue to require review.
+- Fix strategy: Extend the source-level date and court-heading parser. For a date conflict, bind the override to the verified catalogue docket, date and original SHA-256. Hold the expressly withdrawn edition from public search.
+- Regression test: `tests/local/test_broward_appellate_archive.py` covers normalized dates, malformed timestamps, different dockets, changed PDF digests and withdrawn records. The EX131 replay verifies all 137 catalogue entries and binds the eight eligible originals.
+- Blast radius: One already registered source and its correction evidence. Rollback restores the previous scraper pin and preserves existing public records and native checkpoints.

@@ -125,3 +125,58 @@ def test_public_folder_transport_stops_after_a_refusal(monkeypatch):
 def test_native_nightly_module_registry_includes_the_source_once():
     sources = build_module_list("juriscraper.opinions.united_states")
     assert sources.count(Site.__module__) == 1
+
+
+@pytest.mark.parametrize("stamp", ["0 3/30/2026", "03/3 0/2026", "03 / 30 / 2026"])
+def test_e_file_stamp_binding_accepts_ocr_split_digits(stamp):
+    text = ORIGINAL.replace("03/30/2026", stamp).replace("JUDICIAL CIRCUIT", "JUDICIAL CIRCU-IT")
+    Site.verify_original(ITEM, text)
+
+
+def test_bad_e_file_stamp_does_not_abort_other_opinions():
+    with pytest.raises(InvalidDocumentError, match="invalid e-file stamp"):
+        Site.verify_original(ITEM, ORIGINAL.replace("03/30/2026", "13/40/2026"))
+
+
+def reviewed_correction(*, withdrawn=False):
+    return {
+        "docket": "CACE25-015127",
+        "catalogue_date": "2026-03-30",
+        "filed_date": "2026-03-27",
+        "pdf_sha256": "1" * 64,
+        "withdrawn": withdrawn,
+    }
+
+
+def test_reviewed_filing_date_requires_matching_locator_and_docket():
+    site = Site()
+    site.reviewed_corrections = {PDF: reviewed_correction()}
+    submitted, = site.folder_rows(table(), 2026)
+    assert submitted["date"] == date(2026, 3, 27)
+    other_pdf = f"{ORIGIN}/wp-content/uploads/2026/03/another.pdf"
+    other, = site.folder_rows(table(url=other_pdf), 2026)
+    assert other["date"] == FILED
+    assert not list(site.folder_rows(table(docket="CACE25-015128"), 2026))
+    assert site.publisher_original_hold_count == 1
+
+
+def test_withdrawn_original_stays_on_hold_if_catalogue_updates_the_date():
+    site = Site()
+    site.reviewed_corrections = {PDF: reviewed_correction(withdrawn=True)}
+    corrected = table()
+    corrected["html"] = corrected["html"].replace("March 30", "March 27")
+    assert not list(site.folder_rows(corrected, 2026))
+    assert site.publisher_original_hold_count == 1
+
+
+def test_reviewed_date_does_not_admit_changed_publisher_bytes(monkeypatch):
+    from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+    async def changed(*_args):
+        return b"%PDF-another-edition"
+
+    site = Site()
+    site.reviewed_corrections = {PDF: reviewed_correction()}
+    monkeypatch.setattr(PublisherOriginalSite, "download_content", changed)
+    with pytest.raises(InvalidDocumentError, match="reviewed original has changed"):
+        asyncio.run(site.download_content(PDF))
