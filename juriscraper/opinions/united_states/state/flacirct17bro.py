@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 from datetime import date, datetime
@@ -17,6 +18,8 @@ from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
 from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.PublisherOriginalSite import AGENT, PublisherOriginalSite
+
+logger = logging.getLogger(__name__)
 
 ORIGIN = "https://www.17th.flcourts.org"
 FOLDER_ENDPOINT = f"{ORIGIN}/wp-admin/admin-ajax.php"
@@ -80,6 +83,8 @@ class Site(PublisherOriginalSite):
         super().__init__(*args, **kwargs)
         self.status = "Unknown"
         self.reviewed_corrections = {}
+        self.withdrawal_candidates = set()
+        self.verified_withdrawals = set()
 
     def read_reviewed_corrections(self):
         path = Path(__file__).with_name("flacirct17bro_corrections.json")
@@ -172,7 +177,22 @@ class Site(PublisherOriginalSite):
                 if row["url"] in originals and originals[row["url"]] != row:
                     raise ValueError("Broward original has conflicting catalogue identities")
                 originals[row["url"]] = row
+        await self.verify_withdrawals()
         self.cases.extend(originals.values())
+
+    async def verify_withdrawals(self):
+        for url in sorted(self.withdrawal_candidates):
+            try:
+                await self.download_content(url)
+            except InvalidDocumentError:
+                self.publisher_original_hold_count += 1
+            else:
+                self.verified_withdrawals.add(url)
+        if self.verified_withdrawals:
+            logger.info(
+                "Reconciled %d verified Broward withdrawn editions",
+                len(self.verified_withdrawals),
+            )
 
     def folder_rows(self, packet, year):
         table, = fromstring(packet["html"]).xpath("//table")
@@ -202,11 +222,13 @@ class Site(PublisherOriginalSite):
             url, = urls
             if correction := self.reviewed_corrections.get(url):
                 if (
-                    correction["withdrawn"]
-                    or correction["docket"] != docket
+                    correction["docket"] != docket
                     or published.isoformat() not in {correction["catalogue_date"], correction["filed_date"]}
                 ):
                     self.publisher_original_hold_count += 1
+                    continue
+                if correction["withdrawn"]:
+                    self.withdrawal_candidates.add(url)
                     continue
                 published = date.fromisoformat(correction["filed_date"])
             yield {"name": name, "docket": docket, "date": published, "url": url}

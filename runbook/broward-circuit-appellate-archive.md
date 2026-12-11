@@ -54,3 +54,22 @@ Root-Cause Review:
 - Fix strategy: Bind the source URL and verified docket and date to the original and redacted SHA-256. Reject missing, unsafe, or different reading copies before the native writer. Preserve untouched originals offline and continue to check the full reading copy through Doctor.
 - Regression test: The Broward source tests cover descriptor integrity, the successful selection path, and failures for missing, replaced or changed original or reading-copy bytes. The EX131 replay verifies the full catalogue and validates the exact ten reading copies.
 - Blast radius: One existing source and the reviewed cohort. Keep the prior overlay for rollback and use the existing resumable native checkpoint for indexing.
+
+## Withdrawn edition accounting
+
+Native-Code-First Review:
+- Need: Reconcile an expressly withdrawn Broward edition without marking the court's completed source sweep as failed.
+- Search: Checked the Broward adapter's reviewed correction reader and download flow, `PublisherOriginalSite.download_content`, and `parse_and_scrape_site` in the installed native engine.
+- Native option: The existing transport enforces publisher access and checks the bytes against the reviewed correction packet. The native command already fails on unresolved holds.
+- Gap: The Broward adapter counted one reviewed withdrawal as an unresolved original on every sweep.
+- Decision: Reconcile a withdrawn catalogue row only after the docket, date, and current publisher PDF match the recorded edition. Changed and unverifiable originals remain unresolved.
+- Duplication check: The existing download and hash verification perform the comparison. No new scheduler, publication state, or global failure-handling path.
+
+Root-Cause Review:
+- Symptom: The Broward sweep wrote all ten newly eligible decisions but exited with a failure for the publisher-withdrawn edition.
+- Root cause: The adapter reported both the known disposition and unknown originals through the same blocking count.
+- Evidence: EX131 logged ten approved reading-copy writes and exactly one remaining publisher row held. The cited amended order expressly withdraws the earlier edition and the correction packet binds it to that edition.
+- Scope: The affected class is checksum-reviewed withdrawals in the public Broward register. A matching URL with changed bytes, unrelated dockets, and unexpected dates still cause an unresolved hold.
+- Fix strategy: Account for exact withdrawals separately after native publisher fetch and digest verification. Keep them excluded from ingestion and count all other unresolved records normally.
+- Regression test: The Broward unit tests check matching and changed bytes, revised catalogue dates, and different dockets. The complete saved catalogue replay verifies the archived withdrawal against its original bytes.
+- Blast radius: One source adapter. Existing records and later scheduled source processing retain their native checkpoints.

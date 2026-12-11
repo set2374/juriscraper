@@ -160,12 +160,15 @@ def test_reviewed_filing_date_requires_matching_locator_and_docket():
     assert site.publisher_original_hold_count == 1
 
 
-def test_withdrawn_original_stays_on_hold_if_catalogue_updates_the_date():
+def test_withdrawn_original_enters_verification_when_catalogue_updates_the_date():
     site = Site()
     site.reviewed_corrections = {PDF: reviewed_correction(withdrawn=True)}
     corrected = table()
     corrected["html"] = corrected["html"].replace("March 30", "March 27")
     assert not list(site.folder_rows(corrected, 2026))
+    assert site.withdrawal_candidates == {PDF}
+    assert not site.verified_withdrawals
+    assert not list(site.folder_rows(table(docket="CACE25-015128"), 2026))
     assert site.publisher_original_hold_count == 1
 
 
@@ -247,3 +250,26 @@ def test_redaction_descriptor_rejects_unsafe_digest_or_withdrawal(monkeypatch, d
     monkeypatch.setattr(flacirct17bro, "read_catalogue_correction_packet", lambda _: {PDF: correction})
     with pytest.raises(InvalidDocumentError, match="corrections could not be verified"):
         Site().read_reviewed_corrections()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_only_hash_verified_withdrawals_are_reconciled(monkeypatch, changed):
+    from hashlib import sha256
+
+    from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+    withdrawn = b"%PDF-withdrawn-edition"
+
+    async def publisher_response(*_args):
+        return b"%PDF-new-edition" if changed else withdrawn
+
+    site = Site()
+    site.reviewed_corrections = {PDF: {
+        **reviewed_correction(withdrawn=True),
+        "pdf_sha256": sha256(withdrawn).hexdigest(),
+    }}
+    monkeypatch.setattr(PublisherOriginalSite, "download_content", publisher_response)
+    assert not list(site.folder_rows(table(), 2026))
+    asyncio.run(site.verify_withdrawals())
+    assert site.verified_withdrawals == (set() if changed else {PDF})
+    assert site.publisher_original_hold_count == int(changed)
