@@ -11,13 +11,15 @@ from pathlib import Path
 from stat import S_ISREG
 from time import monotonic
 
-from httpx import AsyncClient
 from lxml.html import fromstring
 
 from juriscraper.lib.exceptions import InvalidDocumentError
-from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
 from juriscraper.lib.utils import read_catalogue_correction_packet
-from juriscraper.PublisherOriginalSite import AGENT, PublisherOriginalSite
+from juriscraper.PublisherOriginalSite import (
+    AGENT,
+    PublisherOriginalSite,
+    RESTRICTED_ORIGINAL_TEXT as PRIVATE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,12 +34,6 @@ CACE = r"CACE[ -]?(\d{2})[-O]?(\d{5,7})"
 AC = r"(\d{2})-?(\d{1,7})AC\s*(\d{1,2})([A-Z])"
 DOCKET = re.compile(rf"\b(?:{CACE}|{AC})\b", re.I)
 FILED = re.compile(r"\bE-Filed\s+(\d(?: *\d)? */ *\d(?: *\d)? */ *20\d{2})\b", re.I)
-PRIVATE = re.compile(
-    r"\b[A-Z]\d{3}\s*-\s*\d{3}\s*-\s*\d{2}\s*-\s*\d{3}\s*-?\s*\d\b"
-    r"|\b\d{3}-\d{2}-\d{4}\b"
-    r"|\b(?:under seal|sealed record|social security number|minor child|juvenile)\b",
-    re.I,
-)
 COURT = re.compile(
     r"(?:SEVENTEENTH|17TH)\s*JUDICIAL\s+CIRCU[\s-]*IT\s+IN\s+AND\s+FOR\s+BROWARD\s+COUNTY",
     re.I,
@@ -277,24 +273,7 @@ class Site(PublisherOriginalSite):
             raise InvalidDocumentError("Broward reviewed redaction could not be verified") from error
 
     async def qualify_publisher_original(self, item, original):
-        host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
-        endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
-        files = {"file": ("opinion.pdf", original, "application/pdf")}
-        async with AsyncClient(trust_env=False, timeout=120) as doctor:
-            response = await doctor.post(
-                endpoint, files=files, params={"ocr_available": True},
-            )
-            response.raise_for_status()
-        extraction = response.json()
-        text = extraction.get("content")
-        if not isinstance(text, str) or not text.strip():
-            raise InvalidDocumentError("Broward original has no verified extraction")
-        pages = text.split("\f")
-        if not pages[-1].strip():
-            pages.pop()
-        if len(pages) != extraction.get("page_count") or any(not page.strip() for page in pages):
-            raise InvalidDocumentError("Broward original has an incomplete page extraction")
-        self.verify_original(item, text)
+        self.verify_original(item, await self.extract_publisher_text(original))
 
     @staticmethod
     def verify_original(item, text):

@@ -1,0 +1,705 @@
+{
+  "schema_version": 1,
+  "corrections": {
+    "https://circuit8.org/wp-content/uploads/Shigo-v.-Alachua-County.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2023-AP-000007",
+      "listed_month": "2025-10",
+      "county": "Alachua",
+      "docket": "01-2023-AP-000007",
+      "date": "2025-10-21",
+      "date_basis": "electronic_filing_stamp",
+      "sha256": "e7c4fb776a0af01c82dc383c7b3ed742626304325b1a50df164d0ef0c7fc3204"
+    },
+    "https://circuit8.org/wp-content/uploads/Shigo-and-Olender-v.-Alachua-County.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2023-AP-000004",
+      "listed_month": "2025-05",
+      "county": "Alachua",
+      "docket": "01-2023-AP-000004",
+      "date": "2025-05-08",
+      "date_basis": "electronic_filing_stamp",
+      "sha256": "43515f1525cc1bba7c6a6fdc75f668661ff26c1124954193b471ca7dc8abc95c"
+    },
+    "https://circuit8.org/wp-content/uploads/Hanson-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2023-AP-000005",
+      "listed_month": "2024-10",
+      "county": "Alachua",
+      "docket": "01-2023-AP-000005",
+      "date": "2024-10-21",
+      "date_basis": "electronic_filing_stamp",
+      "sha256": "375857124ab3ae90c1d6856f4b6d90bfd582ee7c9ce39db495890062b29b0eb2"
+    },
+    "https://circuit8.org/wp-content/uploads/Bezet-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Levy",
+      "listed_docket": "38-2020-AP-000001",
+      "listed_month": "2020-11",
+      "county": "Levy",
+      "docket": "38-2020-AP-000001",
+      "date": "2020-11-24",
+      "date_basis": "signed_order",
+      "sha256": "fff5892c88d4885352c9882bd0fbd921b31f2977f076167760ca1bb0d8fd6bc1"
+    },
+    "https://circuit8.org/wp-content/uploads/State-of-Florida-v.-Owens.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2020-AP-000003",
+      "listed_month": "2020-11",
+      "county": "Alachua",
+      "docket": "01-2020-AP-000003",
+      "date": "2020-11-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "5b66e7da0af355592df899a37ca79a37561c42718b32e1b68c61549f0c472e1a"
+    },
+    "https://circuit8.org/wp-content/uploads/Alachua-County-v.-Schaus.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2020-AP-000002",
+      "listed_month": "2020-08",
+      "county": "Alachua",
+      "docket": "01-2020-AP-000002",
+      "date": "2020-09-30",
+      "date_basis": "clerk_stamp",
+      "sha256": "475fe2a5100662d91530182faa946f2ef7cb9d706c2d6e998d0ed4ffc7b7ed29"
+    },
+    "https://circuit8.org/wp-content/uploads/Wise-v.-Sable-Chase-Cluster-Subdivision-Community-Association-Inc..pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2019-AP-000013",
+      "listed_month": "2020-08",
+      "county": "Alachua",
+      "docket": "01-2019-AP-000013",
+      "date": "2020-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "339e20a941c0090d4d8e2251082ca71c8500486b6b575d71a1b964dedcf09c3d"
+    },
+    "https://circuit8.org/wp-content/uploads/Harris-v.-State-of-Florida-2.pdf": {
+      "listed_county": "Bradford",
+      "listed_docket": "04-2020-AP-000001",
+      "listed_month": "2020-05",
+      "county": "Bradford",
+      "docket": "04-2019-AP-000001",
+      "date": "2020-05-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "6ffc690879642a734dc4dd200de5d7a9f6d2c970fc114549ff7bc9a9f6c3487d"
+    },
+    "https://circuit8.org/wp-content/uploads/Hernandez-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2019-AP-000010",
+      "listed_month": "2020-05",
+      "county": "Alachua",
+      "docket": "01-2019-AP-000010",
+      "date": "2020-05-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "f2f12cb8773a29e50771afcbae889e94bb73a2e2e8ea522192591b229e3d2c67"
+    },
+    "https://circuit8.org/wp-content/uploads/Bolar-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000021",
+      "listed_month": "2020-02",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000021",
+      "date": "2020-02-20",
+      "date_basis": "clerk_stamp",
+      "sha256": "d32e6742484d70959c924225aa9012cd50e0bd0b2acb1d09c9a4b0473d14265b"
+    },
+    "https://circuit8.org/wp-content/uploads/Hodges-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2019-AP-000001",
+      "listed_month": "2020-02",
+      "county": "Alachua",
+      "docket": "01-2019-AP-000001",
+      "date": "2020-02-20",
+      "date_basis": "clerk_stamp",
+      "sha256": "d97fccff1ab867b4b6cf86a388f5e056fab7955de2b6baca576995e8d01347ec"
+    },
+    "https://circuit8.org/wp-content/uploads/Xia-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2019-AP-000006",
+      "listed_month": "2020-02",
+      "county": "Alachua",
+      "docket": "01-2019-AP-000006",
+      "date": "2020-02-21",
+      "date_basis": "clerk_stamp",
+      "sha256": "8ba4e1dc9206a9ac1a711dc714f46b0c0a2ee434b8ddfe910810471010a1621f"
+    },
+    "https://circuit8.org/wp-content/uploads/Ferrante-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Gilchrist",
+      "listed_docket": "21-2019-AP-000001",
+      "listed_month": "2019-11",
+      "county": "Gilchrist",
+      "docket": "21-2019-AP-000001",
+      "date": "2019-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "50cde06b6ff1661c1be9ae95165d28b38b42f7fd1e70b7aec0d73b5e4974cfc1"
+    },
+    "https://circuit8.org/wp-content/uploads/Kopp-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Levy",
+      "listed_docket": "38-2018-AP-000002",
+      "listed_month": "2019-11",
+      "county": "Levy",
+      "docket": "38-2018-AP-000002",
+      "date": "2019-11-15",
+      "date_basis": "signed_order",
+      "sha256": "5fb6ef48855cc04e0222d5ee736408cdc1689639c97208e1f744de06d75258cc"
+    },
+    "https://circuit8.org/wp-content/uploads/Lee-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000025",
+      "listed_month": "2019-11",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000025",
+      "date": "2019-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "0ad83d281c902354788728b0412c21958a1ab0879f54eba74de57d7d6530a21e"
+    },
+    "https://circuit8.org/wp-content/uploads/McCord-v.-BOCC-of-Alachua-County-FL.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2019-AP-000004",
+      "listed_month": "2019-11",
+      "county": "Alachua",
+      "docket": "01-2019-AP-000004",
+      "date": "2019-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "bd2cad278bcb68058cb03fffa94a4d0feaed26906e067206b838f12946961c36"
+    },
+    "https://circuit8.org/wp-content/uploads/Bezet-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000013",
+      "listed_month": "2019-08",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000013",
+      "date": "2019-10-07",
+      "date_basis": "clerk_stamp",
+      "sha256": "3db49dc7da003aff77f5e7069f708cc4c0ce4e9fa7340efd8aa1cc161aec5a83"
+    },
+    "https://circuit8.org/wp-content/uploads/Harris-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000012",
+      "listed_month": "2019-08",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000012",
+      "date": "2019-08-26",
+      "date_basis": "clerk_stamp",
+      "sha256": "3e89d74be02f89ada7a2f1bdfa3ef9937aa2b8a20dbb6b0ef2ca8f6ef7f8aaeb"
+    },
+    "https://circuit8.org/wp-content/uploads/Stark-v.-State-of-Florida.pdf": {
+      "listed_county": "Levy",
+      "listed_docket": "38-2018-AP-000001",
+      "listed_month": "2019-08",
+      "county": "Levy",
+      "docket": "38-2018-AP-000001",
+      "date": "2019-09-04",
+      "date_basis": "clerk_stamp",
+      "sha256": "1556b84fbf0879fbda12e2f75cb89cc891c100a19e3542adceb609bde6ffc4bb"
+    },
+    "https://circuit8.org/wp-content/uploads/Blount-v.-Intra-State-Farms-Inc..pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000023",
+      "listed_month": "2019-05",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000023",
+      "date": "2019-06-03",
+      "date_basis": "clerk_stamp",
+      "sha256": "34c6a0a2c22cc7465bde9269051103fb469c2b59657d859774300fe8a2122ad9"
+    },
+    "https://circuit8.org/wp-content/uploads/Johnson-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Baker",
+      "listed_docket": "02-2018-AP-000023",
+      "listed_month": "2019-05",
+      "county": "Baker",
+      "docket": "02-2018-AP-000032",
+      "date": "2019-05-31",
+      "date_basis": "signed_order",
+      "sha256": "85e9a682f07ea8a17aab1e612a062713aee4a810b3709023526daef38ecfaf54"
+    },
+    "https://circuit8.org/wp-content/uploads/Lewis-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000017",
+      "listed_month": "2019-05",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000017",
+      "date": "2019-06-03",
+      "date_basis": "clerk_stamp",
+      "sha256": "bd57c4b396c66422efb91f4827449a985af0d594e3413d395a9e312309899f57"
+    },
+    "https://circuit8.org/wp-content/uploads/Barron-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2018-AP-000006",
+      "listed_month": "2019-02",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000006",
+      "date": "2019-02-14",
+      "date_basis": "clerk_stamp",
+      "sha256": "f482ed43384c7ac769f5a8487db403dde18d2aed18fe018feb3fa6e04e407ef1"
+    },
+    "https://circuit8.org/wp-content/uploads/Ferrante-v.-State-of-Florida.pdf": {
+      "listed_county": "Gilchrist",
+      "listed_docket": "21-2018-AP-000001",
+      "listed_month": "2019-02",
+      "county": "Gilchrist",
+      "docket": "21-2018-AP-000001",
+      "date": "2019-02-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "f723529c3e3056f9d76360644fba312060f4c9b1ee61d76163ab58dc45f195ad"
+    },
+    "https://circuit8.org/wp-content/uploads/Kopp-v.-State-of-Florida.pdf": {
+      "listed_county": "Gilchrist",
+      "listed_docket": "38-2018-AP-000002",
+      "listed_month": "2019-02",
+      "county": "Levy",
+      "docket": "38-2018-AP-000002",
+      "date": "2019-02-14",
+      "date_basis": "signed_order",
+      "sha256": "9d0498fbc8d44a537d5882f695f946c343f4047d8c1f4ee198d7af5507fa1746"
+    },
+    "https://circuit8.org/wp-content/uploads/Mobley-v.-State-of-Florida.pdf": {
+      "listed_county": "Bradford",
+      "listed_docket": "01-2018-AP-000005",
+      "listed_month": "2019-02",
+      "county": "Alachua",
+      "docket": "01-2018-AP-000005",
+      "date": "2019-02-14",
+      "date_basis": "clerk_stamp",
+      "sha256": "951acae13b2f4e546675a484f67d6ef5ee172e78dd71025d6bddfa181c6b7673"
+    },
+    "https://circuit8.org/wp-content/uploads/Hicks-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000016",
+      "listed_month": "2018-05",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000016",
+      "date": "2018-06-07",
+      "date_basis": "clerk_stamp",
+      "sha256": "dbe9afcc882f664c5678b5a79c576c592a59c0efc517d6928367537c0cd553b9"
+    },
+    "https://circuit8.org/wp-content/uploads/Fieldman-and-Sun-v.-University-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000028",
+      "listed_month": "2018-05",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000028",
+      "date": "2018-06-07",
+      "date_basis": "clerk_stamp",
+      "sha256": "41a1e860b57f9f1b2f80183642e05d82e53bb66b1713edfc9749bdcd8f43d204"
+    },
+    "https://circuit8.org/wp-content/uploads/Lusignan-v.-State-of-Florida.pdf": {
+      "listed_county": "Bradford",
+      "listed_docket": "04-2017-AP-000004",
+      "listed_month": "2018-05",
+      "county": "Bradford",
+      "docket": "04-2017-AP-000004",
+      "date": "2018-05-22",
+      "date_basis": "signed_order",
+      "sha256": "2bf0e3bf54285c6dc35ee2b201825a2037383980037ee1ef56f4b54a3b21469a"
+    },
+    "https://circuit8.org/wp-content/uploads/Rayplus4-Inc.-v.-Webber.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000005",
+      "listed_month": "2018-02",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000005",
+      "date": "2018-02-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "eef71c75441f0696c2e791319f80d5bd25954714c89ff12e49c9c0f35c2113cf"
+    },
+    "https://circuit8.org/wp-content/uploads/Evans-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000008",
+      "listed_month": "2018-02",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000008",
+      "date": "2018-02-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "901e4cc09bd7a1a620edd4dcb8d46833bc7beae3283fd45e08081ee00f1d747d"
+    },
+    "https://circuit8.org/wp-content/uploads/Adams-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000015",
+      "listed_month": "2018-02",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000015",
+      "date": "2018-02-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "51f863bcd684fc714fac503496dcdeb3ff03dd7f123777bd417547e67b30e780"
+    },
+    "https://circuit8.org/wp-content/uploads/McClain-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000018",
+      "listed_month": "2018-02",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000018",
+      "date": "2018-02-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "babfb3db39860c1acf555c38102133112e7814ab8dabc2ef790e31dd49a64d75"
+    },
+    "https://circuit8.org/wp-content/uploads/Moore-v.-Lakeview-Villas-Homeowners-Assn-Inc.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000023",
+      "listed_month": "2018-02",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000023",
+      "date": "2018-02-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "a0d8cde545daedc1902b8dacc938fadc7b809911e4d3ab8084e0e8f8078913c3"
+    },
+    "https://circuit8.org/wp-content/uploads/Mack-v.-Jones.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000025",
+      "listed_month": "2017-11",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000025",
+      "date": "2017-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "ed81aac2a2707b59597d72bbac95673ade97f3e81f450dec252843677881c196"
+    },
+    "https://circuit8.org/wp-content/uploads/Kelly-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000003",
+      "listed_month": "2017-11",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000003",
+      "date": "2017-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "19739ff80afb8461856359da719740d811e2a5731236a8d21784172e162e17f0"
+    },
+    "https://circuit8.org/wp-content/uploads/Faretta-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000004",
+      "listed_month": "2017-11",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000004",
+      "date": "2017-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "625230c4c68ca64f135d329ab9d1f74929ec173d8f0ea69491a4860a1e983233"
+    },
+    "https://circuit8.org/wp-content/uploads/Canevari-v.-University-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000007",
+      "listed_month": "2017-11",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000007",
+      "date": "2017-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "184cda1703c02c46a13eef9e5bd865380c67345d8c8e4718cb2d0fb645ec788d"
+    },
+    "https://circuit8.org/wp-content/uploads/Jenssen-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000014",
+      "listed_month": "2017-11",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000014",
+      "date": "2017-11-15",
+      "date_basis": "clerk_stamp",
+      "sha256": "d6dda9199fa1cb9ac7d74d1a0068484b8defdc3b1ba5c86bb229f805e401ca9a"
+    },
+    "https://circuit8.org/wp-content/uploads/Slayton-v.-State-of-Florida.pdf": {
+      "listed_county": "Gilchrist",
+      "listed_docket": "21-2017-AP-000003",
+      "listed_month": "2017-11",
+      "county": "Gilchrist",
+      "docket": "21-2017-AP-000003",
+      "date": "2017-11-20",
+      "date_basis": "clerk_stamp",
+      "sha256": "2d00ee98b3cb2caec1da544f72c5c078383da1b2daf5828d1d39fd37464d1572"
+    },
+    "https://circuit8.org/wp-content/uploads/Walker-v.-Majestic-Oaks-Holdings-LLC.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000013",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000013",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "8e955d018ee301b06333c58e601a40fcaf1aab8a28557e44308281cf1421888d"
+    },
+    "https://circuit8.org/wp-content/uploads/Fletcher-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000019",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000019",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "5c83259821819b568839ff6625696efbc28b2f9cf17a4234989f9e7cd20bb3ed"
+    },
+    "https://circuit8.org/wp-content/uploads/McNair-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000021",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000021",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "21c36981703268fe0413ecd5f4f323e02e4945def23b295591873d7e9100448c"
+    },
+    "https://circuit8.org/wp-content/uploads/Middleton-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000022",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000022",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "a24abe57793decdb69f56969ae8ab33f74e0c26ebdcd54cb562e194b63c39b15"
+    },
+    "https://circuit8.org/wp-content/uploads/Swartz-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000023",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000023",
+      "date": "2017-08-28",
+      "date_basis": "clerk_stamp",
+      "sha256": "bb932ffb0c26eaeeca24184159b0dc6f1f36de10045f111fa995d684bbc4cc0c"
+    },
+    "https://circuit8.org/wp-content/uploads/Fiallo-Gonzalez-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000024",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000024",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "50e5c4af52dda3981d8fd36c3ef8fbc8bb088c23e9e5d6c37587a6bc12b54cfc"
+    },
+    "https://circuit8.org/wp-content/uploads/Aman-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000001",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000001",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "8933e692defadd233544b68ab597448ea4bab514bbaea3ab0ace67ff45721de6"
+    },
+    "https://circuit8.org/wp-content/uploads/Wilkov-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000006",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000006",
+      "date": "2017-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "0c367bcc0d1fa59981e2868d681c99d1a42f9a758739e7f6f35801df07388849"
+    },
+    "https://circuit8.org/wp-content/uploads/Connell-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2017-AP-000010",
+      "listed_month": "2017-08",
+      "county": "Alachua",
+      "docket": "01-2017-AP-000010",
+      "date": "2017-10-04",
+      "date_basis": "clerk_stamp",
+      "sha256": "555dd62c2ce72ae79d42b5e9d00138b0091b4e1d3758191d0abaa7d17bc4846f"
+    },
+    "https://circuit8.org/wp-content/uploads/McDonald-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000016",
+      "listed_month": "2017-05",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000016",
+      "date": "2017-05-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "b26a8df00321470ae2f01a0ac5d6b507206e9b9c4ca8fb57195e648158a12a9f"
+    },
+    "https://circuit8.org/wp-content/uploads/Ellison-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000017",
+      "listed_month": "2017-05",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000017",
+      "date": "2017-05-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "53cf88bed684102271c55cd40ee63fc4a5c65b7d48c29bcdf16b8c88a312be89"
+    },
+    "https://circuit8.org/wp-content/uploads/Pollack-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000020",
+      "listed_month": "2017-05",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000020",
+      "date": "2017-05-23",
+      "date_basis": "clerk_stamp",
+      "sha256": "0de631f6878390241c030fb871aa36dd297d3351419bd299149014feec4f8e55"
+    },
+    "https://circuit8.org/wp-content/uploads/Ali-v.-State-of-Florida.pdf": {
+      "listed_county": "Bradford",
+      "listed_docket": "04-2016-AP-000001",
+      "listed_month": "2017-05",
+      "county": "Bradford",
+      "docket": "04-2016-AP-000001",
+      "date": "2017-05-22",
+      "date_basis": "signed_order",
+      "sha256": "7655ff87dd99b5855426c2d8badb342208828b60e0533377d959b730eae87de8"
+    },
+    "https://circuit8.org/wp-content/uploads/McRae-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000043",
+      "listed_month": "2017-02",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000043",
+      "date": "2017-02-22",
+      "date_basis": "clerk_stamp",
+      "sha256": "913bb004ab0d4382b6eddad88f69ed4ef3a46890f47bf20980748d1ce10494a7"
+    },
+    "https://circuit8.org/wp-content/uploads/Robinson-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000004",
+      "listed_month": "2017-02",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000004",
+      "date": "2017-02-22",
+      "date_basis": "clerk_stamp",
+      "sha256": "3d507160615ca3e47d698d77a5644b838e3dc11b682e2b8b3843eb95b169d2ba"
+    },
+    "https://circuit8.org/wp-content/uploads/Johnson-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000008",
+      "listed_month": "2017-02",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000008",
+      "date": "2017-02-22",
+      "date_basis": "clerk_stamp",
+      "sha256": "5403c2640997af8c458c8bfab776f6168980d0d812045b5b268b36b894b114f8"
+    },
+    "https://circuit8.org/wp-content/uploads/Porter-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000012",
+      "listed_month": "2017-02",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000012",
+      "date": "2017-02-22",
+      "date_basis": "clerk_stamp",
+      "sha256": "e1fb8cfa82f3c4a797ffc9a98003eca7ce7dfb4cfc0c5412770b3e8d7c34a114"
+    },
+    "https://circuit8.org/wp-content/uploads/Ferrante-v.-Lovetro.pdf": {
+      "listed_county": "Levy",
+      "listed_docket": "38-2016-AP-000003",
+      "listed_month": "2017-02",
+      "county": "Levy",
+      "docket": "38-2016-AP-000003",
+      "date": "2017-02-21",
+      "date_basis": "signed_order",
+      "sha256": "4220ad22f35acf2f18b38f54f2c31c462e899c139e7d3e0c8a9f4091dc2c03ff"
+    },
+    "https://circuit8.org/wp-content/uploads/Mayes-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000048",
+      "listed_month": "2016-11",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000048",
+      "date": "2016-11-16",
+      "date_basis": "clerk_stamp",
+      "sha256": "8f314795f48c100c7c71c3deb8361b8cd543647ec326d3c4748509c2fcef1e6b"
+    },
+    "https://circuit8.org/wp-content/uploads/Lovette-v.-State-of-Florida-1.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000001",
+      "listed_month": "2016-11",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000001",
+      "date": "2016-11-16",
+      "date_basis": "clerk_stamp",
+      "sha256": "10011f0b16723789481049f2b73580c16e4dcf2ecd7a2b3b6388e7cadaac50de"
+    },
+    "https://circuit8.org/wp-content/uploads/Vollrath-v.-Cross-Keys-Properties-LLC.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000032",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000032",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "699a9fb744885ec23bcc2ae4453c486ac70188beb3ff243a4beeb507cd4ca318"
+    },
+    "https://circuit8.org/wp-content/uploads/Gilliams-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000036",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000036",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "31b5858315475c957a2a9ee196a48f377a6bc956189a4bc10717329a6eb5cfe3"
+    },
+    "https://circuit8.org/wp-content/uploads/Nason-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000038",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000038",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "722e5059d0827e96d70773b2d5c3454ab83d92bd8ac4dedf885d67dee2c20df4"
+    },
+    "https://circuit8.org/wp-content/uploads/Williams-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000049",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000049",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "2771a3e6b96a4004ea3b575ae46f009ad445ec8af1a1b547489d151e26bf5273"
+    },
+    "https://circuit8.org/wp-content/uploads/Chagnon-v.-Witt.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000003",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000003",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "46c72be53b3d794e4b4ebe797e009ccd141fd305bff87bffbcf8e2a25a33a0e5"
+    },
+    "https://circuit8.org/wp-content/uploads/Hilton-V.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000005",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000005",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "ba5848f4ce6d4b21e6238bb12b4acf40de3dc7c61ded6fcecab567fd4c0a9421"
+    },
+    "https://circuit8.org/wp-content/uploads/Bales-v.-N2-Publishing-Inc..pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000006",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000006",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "b2780245c57aa6db704bc529ba13da0df03420c5aefd422dcbd140f646d6790b"
+    },
+    "https://circuit8.org/wp-content/uploads/Oppenheimer-v.-State-of-Florida.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2016-AP-000009",
+      "listed_month": "2016-08",
+      "county": "Alachua",
+      "docket": "01-2016-AP-000009",
+      "date": "2016-08-25",
+      "date_basis": "clerk_stamp",
+      "sha256": "695b858a0500bff339da0dd0648c77a7f5d929ea6e0d8095b0909acdc2329a33"
+    },
+    "https://circuit8.org/wp-content/uploads/Sage-v.-Kirkland.pdf": {
+      "listed_county": "Levy",
+      "listed_docket": "38-2016-AP-000001",
+      "listed_month": "2016-08",
+      "county": "Levy",
+      "docket": "38-2016-AP-000001",
+      "date": "2016-08-24",
+      "date_basis": "signed_order",
+      "sha256": "2b17104f1c9159b40d7519f99a504479e2a2463ce86233c39c4d9207fee907b6"
+    },
+    "https://circuit8.org/wp-content/uploads/Malu-v.-Hudson-Keys-LLC.pdf": {
+      "listed_county": "Alachua",
+      "listed_docket": "01-2015-AP-000023",
+      "listed_month": "2016-05",
+      "county": "Alachua",
+      "docket": "01-2015-AP-000023",
+      "date": "2016-05-31",
+      "date_basis": "clerk_stamp",
+      "sha256": "36257368709582fb2d9f696e76c35ed0cfa05eb72cf500b481e296f5e4a1a94c"
+    }
+  }
+}

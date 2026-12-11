@@ -1,17 +1,25 @@
 """Native transport for public judicial registers that link to original PDFs."""
 
 import asyncio
+import os
 import re
 from time import monotonic
 from urllib.parse import unquote, urlsplit
 from urllib.robotparser import RobotFileParser
 
-from httpx import Headers
+from httpx import AsyncClient, Headers
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.microservices_utils import MICROSERVICE_URLS
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 AGENT = "Litigus Library public opinion collection"
+RESTRICTED_ORIGINAL_TEXT = re.compile(
+    r"\b[A-Z]\d{3}\s*-\s*\d{3}\s*-\s*\d{2}\s*-\s*\d{3}\s*-?\s*\d\b"
+    r"|\b\d{3}-\d{2}-\d{4}\b"
+    r"|\b(?:under seal|sealed record|social security number|minor child|juvenile)\b",
+    re.I,
+)
 
 
 class PublisherOriginalSite(OpinionSiteLinear):
@@ -128,6 +136,27 @@ class PublisherOriginalSite(OpinionSiteLinear):
         if not original.startswith(b"%PDF-"):
             raise InvalidDocumentError(f"{self.archive_name} original is not a PDF")
         return original
+
+    async def extract_publisher_text(self, original):
+        """Extract every page of a newly discovered original with native Doctor."""
+        host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
+        endpoint = MICROSERVICE_URLS["document-extract"].format(host.rstrip("/"))
+        files = {"file": ("opinion.pdf", original, "application/pdf")}
+        async with AsyncClient(trust_env=False, timeout=120) as doctor:
+            response = await doctor.post(
+                endpoint, files=files, params={"ocr_available": True},
+            )
+            response.raise_for_status()
+        extraction = response.json()
+        text = extraction.get("content")
+        if not isinstance(text, str) or not text.strip():
+            raise InvalidDocumentError(f"{self.archive_name} original has no verified extraction")
+        pages = text.split("\f")
+        if not pages[-1].strip():
+            pages.pop()
+        if len(pages) != extraction.get("page_count") or any(not page.strip() for page in pages):
+            raise InvalidDocumentError(f"{self.archive_name} original has an incomplete page extraction")
+        return text
 
     @staticmethod
     def unwrap_publisher_original(download_url, content):
