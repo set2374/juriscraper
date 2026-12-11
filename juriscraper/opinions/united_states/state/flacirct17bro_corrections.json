@@ -42,6 +42,86 @@
       "filed_date": "2024-11-25",
       "pdf_sha256": "33e2e586b4954d21bb29f1b2121ec351d4cfbc586a4b416b0817cda875725f60",
       "withdrawn": false
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/CACE22-001285-Ralph-Gutierrez-v.-DHMV-ORDER-final.pdf": {
+      "docket": "CACE22-001285",
+      "catalogue_date": "2022-11-17",
+      "filed_date": "2022-11-17",
+      "pdf_sha256": "22f984373e322a30418b95f921a5681581382487fa7d358426522f0d19aee6fb",
+      "withdrawn": false,
+      "redacted_sha256": "06906f0283d37f54a75cf4b9e96d2a91f7e1be38422bc4471910cea15afb30c8"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/CACE22-006640-AW-Seibert-v.-DHMV-ORDER-Final.pdf": {
+      "docket": "CACE22-006640",
+      "catalogue_date": "2022-10-17",
+      "filed_date": "2022-10-17",
+      "pdf_sha256": "ddadbbcc8265851d34d0fbcdd78a4b6a3189ff0a4c2b3cd8528ca66502fee4ec",
+      "withdrawn": false,
+      "redacted_sha256": "a98a3628022c8dc2b9579947b35e39025d03a3121b4c8d00c74668be99b88011"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/ORDER-FOR-WRIT-ON-DANIEL-MERCADANTE-GRANTING-NO-RESPONSE-AND-NO-REPLY-Final-1.pdf": {
+      "docket": "CACE22-002975",
+      "catalogue_date": "2022-07-14",
+      "filed_date": "2022-07-14",
+      "pdf_sha256": "736023e1d3a70e07e6b9f2024c0539ea897798ca433f03d96bc39b9a920ff283",
+      "withdrawn": false,
+      "redacted_sha256": "6e720b4fa547f440e6530e2200386b890af0f029fce090e4d0e1f29eccf66c64"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/ORDER-FOR-WRIT-ON-LAROZA-V-FDHSMV-DENY-Final.pdf": {
+      "docket": "CACE21-022131",
+      "catalogue_date": "2022-05-19",
+      "filed_date": "2022-05-19",
+      "pdf_sha256": "b3670cd40f4208af9ca0ffbc9887ca9414d629e2d4ca3541f0382bcef627c9cc",
+      "withdrawn": false,
+      "redacted_sha256": "e73623e1a8a261cb05e95148dd9a2c8393b78522015ea2e469722895ca81d8b2"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/ORDER-FOR-WRIT-ON-DE-LA-GARZA-V-FDHSMV-DENY-Final.pdf": {
+      "docket": "CACE22-000434",
+      "catalogue_date": "2022-05-19",
+      "filed_date": "2022-05-19",
+      "pdf_sha256": "dde1b56ab6b07c08cae5c1534dab15616057742e7762ac5cb255e6743405e6f0",
+      "withdrawn": false,
+      "redacted_sha256": "63b7152c3b667cf156d4aeef0a4d66551fb787daa027afff272b330703726233"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/12/CACE24-005026-Solano-v.-DHSMV-final-1.pdf": {
+      "docket": "CACE24-005026",
+      "catalogue_date": "2024-09-18",
+      "filed_date": "2024-09-18",
+      "pdf_sha256": "7254d759487a26d15aa43d69ab01b48ddd2e3afe4df491ebb9b09160160de76e",
+      "withdrawn": false,
+      "redacted_sha256": "a49173740dd648f806be4981877e33ba9fa8a7a41ec999abba6df29855f108d8"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/ORDER-FOR-WRIT-LAURENTI-V.-DEPT-OF-HIGHWAY-SAFETY-MOTOR-VEHICLES-DENY-final.pdf": {
+      "docket": "CACE23-016091",
+      "catalogue_date": "2024-03-21",
+      "filed_date": "2024-03-21",
+      "pdf_sha256": "e716b97f4082aa698611337cff50f210b8037fd219ad20169eecfd65e28d448b",
+      "withdrawn": false,
+      "redacted_sha256": "2c0ecce25a2d400093f0d61fae9c181d570896f7bfe26ff237942e6fc8fac7af"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2024/04/Emilien-vs.-State-Of-Florida-DHSMV-CACE23013911-Amended-ORDER-final.pdf": {
+      "docket": "CACE23-013911",
+      "catalogue_date": "2024-03-06",
+      "filed_date": "2024-03-06",
+      "pdf_sha256": "5431b163fd65ba1e1f20128ffecec916560131ab0cc95d4d390521d76896f879",
+      "withdrawn": false,
+      "redacted_sha256": "b0266ae81c4381dce99281933e064f7836b0b6ca4779163df992130e2dfda6c7"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2026/04/Amy-Upshaw-v.-DHSMV-CACE25-011200final.pdf": {
+      "docket": "CACE25-011200",
+      "catalogue_date": "2026-02-19",
+      "filed_date": "2026-02-19",
+      "pdf_sha256": "a713e1559188ce8db6386471696e2e7e8596c3ea5b846020bb1813958d81163d",
+      "withdrawn": false,
+      "redacted_sha256": "540aa7e2e73851f28b044e7425b3dde626c9b24bbfbc74d425d258ceb9d3b021"
+    },
+    "https://www.17th.flcourts.org/wp-content/uploads/2026/04/Kenny-Lucien-Despuzeau-v.-DHSMV-CACE25-002373-Final.pdf": {
+      "docket": "CACE25-002373",
+      "catalogue_date": "2026-01-28",
+      "filed_date": "2026-01-28",
+      "pdf_sha256": "44029ec12eabba665b4d7cdebcaaa5c73e023b22bfe50d77f0474e7d4a0430c4",
+      "withdrawn": false,
+      "redacted_sha256": "d0c0d46857c2e187300eaead1aaa2cfa91a1a5498cfdddda7838a81801eca854"
     }
   }
 }

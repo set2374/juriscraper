@@ -35,3 +35,22 @@ Root-Cause Review:
 - Fix strategy: Extend the source-level date and court-heading parser. For a date conflict, bind the override to the verified catalogue docket, date and original SHA-256. Hold the expressly withdrawn edition from public search.
 - Regression test: `tests/local/test_broward_appellate_archive.py` covers normalized dates, malformed timestamps, different dockets, changed PDF digests and withdrawn records. The EX131 replay verifies all 137 catalogue entries and binds the eight eligible originals.
 - Blast radius: One already registered source and its correction evidence. Rollback restores the previous scraper pin and preserves existing public records and native checkpoints.
+
+## Reviewed reading copies
+
+Native-Code-First Review:
+- Need: Admit ten catalogued orders with driver identifiers while retaining the complete court opinion and a verifiable publisher identity.
+- Search: Reviewed `PublisherOriginalSite.download_content`, `read_catalogue_correction_packet` in `juriscraper/lib/utils.py`, the protected Lehigh receipt reader, the native EX131 opinion writer, and installed Doctor extraction. Checked PDF redaction in installed Library tooling and verified its handling of image layers on EX131.
+- Native option: Reuse the publisher download and correction packet, existing opinion qualifier, original PDF writer, and native index and checkpoints. Use a published PDF redaction library for offline qualification.
+- Gap: No native source hook provides an approved reading copy bound to the publisher edition. Redacting selectable text alone can leave the same identifier visible in the embedded image.
+- Decision: Extend this adapter to accept a protected, digest-bound reading copy after revalidating the live original. Keep redaction and original custody offline.
+- Duplication check: No second crawler, production redaction service, index writer, or search route.
+
+Root-Cause Review:
+- Symptom: The source's privacy rule held ten public rulings for driver's license numbers.
+- Root cause: The court PDF text layers and rendered content, including embedded images, contain the identifiers. The existing intake path stores the downloaded bytes.
+- Evidence: EX131 qualified all ten copies. Page counts, normalized nonidentifier text, pixels outside redaction boxes, decoded reachable PDF objects, and independent Poppler extracts and rendered views were checked against the exact original digests.
+- Scope: The affected class is the ten specifically reviewed public Broward originals. Unreviewed PDFs, including changed editions and the withdrawn order, retain the existing identity and privacy holds.
+- Fix strategy: Bind the source URL and verified docket and date to the original and redacted SHA-256. Reject missing, unsafe, or different reading copies before the native writer. Preserve untouched originals offline and continue to check the full reading copy through Doctor.
+- Regression test: The Broward source tests cover descriptor integrity, the successful selection path, and failures for missing, replaced or changed original or reading-copy bytes. The EX131 replay verifies the full catalogue and validates the exact ten reading copies.
+- Blast radius: One existing source and the reviewed cohort. Keep the prior overlay for rollback and use the existing resumable native checkpoint for indexing.

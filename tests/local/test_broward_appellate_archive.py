@@ -180,3 +180,70 @@ def test_reviewed_date_does_not_admit_changed_publisher_bytes(monkeypatch):
     monkeypatch.setattr(PublisherOriginalSite, "download_content", changed)
     with pytest.raises(InvalidDocumentError, match="reviewed original has changed"):
         asyncio.run(site.download_content(PDF))
+
+
+@pytest.mark.parametrize("asset", ["verified", "missing", "changed", "writable", "symlink"])
+def test_only_verified_redacted_bytes_reach_intake(monkeypatch, tmp_path, asset):
+    from hashlib import sha256
+
+    from juriscraper.opinions.united_states.state import flacirct17bro
+    from juriscraper.PublisherOriginalSite import PublisherOriginalSite
+
+    original = b"%PDF-original"
+    copy = b"%PDF-reviewed-copy"
+    digest = sha256(copy).hexdigest()
+    directory = tmp_path / "flacirct17bro_redacted"
+    directory.mkdir()
+    path = directory / f"{digest}.pdf"
+    if asset == "symlink":
+        target = tmp_path / "copy.pdf"
+        target.write_bytes(copy)
+        path.symlink_to(target)
+    elif asset != "missing":
+        path.write_bytes(copy if asset != "changed" else b"%PDF-other")
+        path.chmod(0o664 if asset == "writable" else 0o644)
+
+    async def publisher_response(*_args):
+        return original
+
+    site = Site()
+    site.reviewed_corrections = {PDF: {
+        **reviewed_correction(),
+        "pdf_sha256": sha256(original).hexdigest(),
+        "redacted_sha256": digest,
+    }}
+    monkeypatch.setattr(flacirct17bro, "__file__", str(tmp_path / "scraper.py"))
+    monkeypatch.setattr(PublisherOriginalSite, "download_content", publisher_response)
+    real_fstat = flacirct17bro.os.fstat
+
+    def root_owned(fd):
+        from types import SimpleNamespace
+
+        details = real_fstat(fd)
+        return SimpleNamespace(st_uid=0, st_mode=details.st_mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(flacirct17bro.os, "fstat", root_owned)
+        if asset == "verified":
+            assert asyncio.run(site.download_content(PDF)) == copy
+        else:
+            with pytest.raises(InvalidDocumentError, match="reviewed redaction"):
+                asyncio.run(site.download_content(PDF))
+    # The same publisher bytes are still supported for a non-redaction correction.
+    del site.reviewed_corrections[PDF]["redacted_sha256"]
+    assert asyncio.run(site.download_content(PDF)) == original
+
+
+@pytest.mark.parametrize(("digest", "withdrawn"), [
+    ("../source.pdf", False),
+    ("1" * 64, False),
+    ("2" * 64, True),
+    ("", False),
+])
+def test_redaction_descriptor_rejects_unsafe_digest_or_withdrawal(monkeypatch, digest, withdrawn):
+    from juriscraper.opinions.united_states.state import flacirct17bro
+
+    correction = {**reviewed_correction(withdrawn=withdrawn), "redacted_sha256": digest}
+    monkeypatch.setattr(flacirct17bro, "read_catalogue_correction_packet", lambda _: {PDF: correction})
+    with pytest.raises(InvalidDocumentError, match="corrections could not be verified"):
+        Site().read_reviewed_corrections()

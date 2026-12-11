@@ -7,6 +7,7 @@ import re
 from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
+from stat import S_ISREG
 from time import monotonic
 
 from httpx import AsyncClient
@@ -19,6 +20,7 @@ from juriscraper.PublisherOriginalSite import AGENT, PublisherOriginalSite
 
 ORIGIN = "https://www.17th.flcourts.org"
 FOLDER_ENDPOINT = f"{ORIGIN}/wp-admin/admin-ajax.php"
+MAX_REDACTED_PDF_BYTES = 25_000_000
 COLUMNS = (
     "Case Number", "Case Style", "Panel Session", "Topic",
     "Date Published", "Link", "hf:doc_tags",
@@ -85,6 +87,7 @@ class Site(PublisherOriginalSite):
             corrections = read_catalogue_correction_packet(str(path))
             for url, row in corrections.items():
                 docket = row["docket"]
+                redacted_digest = row.get("redacted_sha256", "")
                 if (
                     not self.archive_contains_url(url)
                     or docket_numbers(docket.replace(", ", " and ")) != docket
@@ -94,6 +97,11 @@ class Site(PublisherOriginalSite):
                         for key in ("catalogue_date", "filed_date")
                     )
                     or type(row["withdrawn"]) is not bool
+                    or ("redacted_sha256" in row and (
+                        not re.fullmatch(r"[0-9a-f]{64}", redacted_digest)
+                        or redacted_digest == row["pdf_sha256"]
+                        or row["withdrawn"]
+                    ))
                 ):
                     raise ValueError("Invalid reviewed original")
             return corrections
@@ -210,9 +218,41 @@ class Site(PublisherOriginalSite):
     async def download_content(self, download_url, doctor_is_available=True, media_root=""):
         original = await super().download_content(download_url, doctor_is_available, media_root)
         correction = self.reviewed_corrections.get(download_url)
-        if correction and sha256(original).hexdigest() != correction["pdf_sha256"]:
+        if not correction:
+            return original
+        if sha256(original).hexdigest() != correction["pdf_sha256"]:
             raise InvalidDocumentError("Broward reviewed original has changed")
+        if redacted_digest := correction.get("redacted_sha256"):
+            return self.read_redacted_pdf(redacted_digest)
         return original
+
+    @staticmethod
+    def read_redacted_pdf(digest):
+        path = Path(__file__).with_name("flacirct17bro_redacted") / f"{digest}.pdf"
+        try:
+            with open(
+                path, "rb",
+                opener=lambda name, flags: os.open(
+                    name, flags | os.O_NOFOLLOW | os.O_NONBLOCK,
+                ),
+            ) as source:
+                details = os.fstat(source.fileno())
+                if (
+                    not S_ISREG(details.st_mode) or details.st_uid != 0
+                    or details.st_mode & 0o022
+                ):
+                    raise ValueError("Unsafe reviewed redaction")
+                payload = source.read(MAX_REDACTED_PDF_BYTES + 1)
+            if (
+                len(payload) > MAX_REDACTED_PDF_BYTES
+                or not payload.startswith(b"%PDF-")
+                or sha256(payload).hexdigest() != digest
+            ):
+                raise ValueError("Reviewed redaction failed integrity verification")
+            return payload
+        except (OSError, ValueError) as error:
+            # A missing or changed copy must never fall back to the unredacted bytes.
+            raise InvalidDocumentError("Broward reviewed redaction could not be verified") from error
 
     async def qualify_publisher_original(self, item, original):
         host = os.environ.get("DOCTOR_HOST", "http://cl-doctor:5050")
