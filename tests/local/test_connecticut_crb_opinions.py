@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 from pathlib import Path
 
@@ -65,6 +66,31 @@ def test_connworkcompcom_holds_conflicting_articles(changes):
     with pytest.raises(InvalidDocumentError):
         text = site.article_text(item["download_urls"], article(**changes)).decode()
         site.identify_publisher_document(item, text)
+
+
+def test_caption_preserves_printed_name_and_matches_native_row(tmp_path):
+    source = "ALPHA’S v. EXAMPLE COMPANY"
+    formatted = "ALPHA'S v. EXAMPLE COMPANY"
+    register = tmp_path / "register.html"
+    register.write_text(EXAMPLE.read_text().replace("ALPHA v.", "ALPHA&#8217;S v."))
+    site = connworkcompcom.Site()
+    site.mock_url = str(register)
+    site.enable_test_mode()
+    asyncio.run(site.parse())
+    item, = list(site)
+    assert item["case_names"] == formatted
+    url = item["download_urls"]
+    text = site.article_text(url, article(heading=source)).decode()
+    assert text.startswith(source + "\n\n")
+    assert site.identify_publisher_document(item, text) == ("6999 CRB-4-25-9", date(2026, 9, 25))
+    with pytest.raises(InvalidDocumentError):
+        site.article_text(url, article(heading=formatted))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, text.replace(source, formatted))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(dict(item, case_names="BETA v. EXAMPLE COMPANY"), text)
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(dict(item, download_urls=url + "-other"), text)
 
 
 def test_connworkcompcom_register_preserves_caption_when_publisher_leaves_an_empty_anchor():

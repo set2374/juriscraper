@@ -7,6 +7,7 @@ from urllib.parse import urljoin
 from lxml import etree, html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.utils import clean_attribute
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 
@@ -158,9 +159,11 @@ class Site(PublisherOriginalSite):
 
     def identify_publisher_document(self, item, text):
         name, _, body = text.partition("\n\n")
+        listing = self.listed.get(item["download_urls"])
         header = printable(re.split(r"\bAPPEARANCES\s*:", body, maxsplit=1, flags=re.I)[0]).upper()
         if (
-            name.casefold() != item["case_names"].casefold()
+            listing is None or name != listing["name"]
+            or clean_attribute("case_names", name) != item["case_names"]
             or "COMPENSATION REVIEW BOARD" not in header
             or "COMMISSION" not in header
             or "PETITION FOR REVIEW" not in body.upper()

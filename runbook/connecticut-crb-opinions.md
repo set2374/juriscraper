@@ -25,3 +25,22 @@ table templates also expose empty date, docket and claim fields with a dummy lin
 Ignore those demonstrably empty nodes and normalize the observed register spellings
 before applying the existing strict signed-article identity check. Two real captions
 or a printed date or docket that disagrees with the article still require review.
+
+## Register caption identity
+
+Native-Code-First Review:
+- Need: Compare an original caption with both its register and its parsed record.
+- Search: Reviewed AbstractSite._clean_attributes, lib.utils.clean_attribute, the Connecticut listing, article_text and identify_publisher_document.
+- Native option: Reuse the native case_names transformation on the publisher caption when comparing with the parsed item.
+- Gap: The parsed name receives native formatting while the original text retains its printed punctuation.
+- Decision: Bind the unmodified caption to the exact register URL before applying the existing transformation for the second comparison.
+- Duplication check: No new name normalizer or alternate ingestion path. Keep the existing heading and body parser unchanged.
+
+Root-Cause Review:
+- Symptom: Two genuine Board captions failed validation after the HTML download succeeded.
+- Root cause: Native parsing normalizes the register name before emitting a row. A subsequent comparison expected that normalized field to retain the raw apostrophe.
+- Evidence: The installed register replay shows native edits for six rows including two rejected captions with curly apostrophes. The raw headings for both matched their listings.
+- Scope: Board names affected by native formatting only. A different heading, missing register entry, substituted title, missing tribunal, inconsistent date or docket still fails.
+- Fix strategy: Validate the source spelling against its listing, then compare only the derived case name against native output. Preserve source bytes and all remaining checks.
+- Regression test: Use the actual parsed fixture with a typographic apostrophe, confirm article identity and reject substituted titles, unrelated records and original heading changes. Replay the held articles and current register on EX131.
+- Blast radius: One source adapter. Revert by restoring the prior overlay path. No changes to publisher access, pacing, checkpoints or status labels.
