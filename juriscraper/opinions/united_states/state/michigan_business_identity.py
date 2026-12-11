@@ -178,14 +178,38 @@ def consolidated_caption_dockets(caption, expected):
     return verified
 
 
-def court_from_header(header):
+def stamped_caption(row, header, circuit, file_docket):
+    """Corroborate a damaged scan using the clerk stamp and court caption."""
+    if circuit not in CIRCUITS or circuit != row.get("circuit") or not file_docket:
+        return False
+    county = CIRCUITS[circuit]
+    lines = [" ".join(line.split()) for line in header.splitlines() if line.strip()][:12]
+    prefix = f"filed by {county} county circuit court ".casefold()
+    if not lines or not lines[0].casefold().startswith(prefix):
+        return False
+    stamp = DOCKET.fullmatch(lines[0][len(prefix):])
+    if not stamp or docket_key(stamp) != docket_key(file_docket):
+        return False
+    key = docket_key(stamp)
+    if docket_keys(row.get("docket")) != {key} or set(printed_dockets("\n".join(lines), county)) != {key}:
+        return False
+    for state, venue in zip(lines, lines[1:]):
+        if not re.fullmatch(r"STATE OF MIC[HIL1D-]{1,4}GAN|STA[TI1][EB] OF MICHIGAN", state, re.I):
+            continue
+        match = CIRCUIT_HEADING.fullmatch(venue)
+        if match:
+            return (int(match[1]) if match[1] else SPELLED_CIRCUITS[match[2].lower()]) == circuit
+    return False
+
+
+def court_from_header(header, *, stamped=False):
     # Use the issuing-court caption above the parties. References to another
     # court later in the decision do not supply the issuing jurisdiction.
     lines = [" ".join(line.split()) for line in header.splitlines() if line.strip()]
     caption = lines[:12]
     # Some PDFs split the letters of the standalone state line during extraction.
     spaced_state = any(line.replace(" ", "").casefold() == "stateofmichigan" for line in caption)
-    if not spaced_state and not re.search(r"\bstate[ \t]*of[ \t]*michigan\b", header, re.I):
+    if not stamped and not spaced_state and not re.search(r"\bstate[ \t]*of[ \t]*michigan\b", header, re.I):
         return None
     top = "\n".join(caption)
     courts = set()
@@ -386,12 +410,20 @@ def identify_original(row, text):
     pages = [page for page in text.split("\f") if page.strip()]
     front = "\n".join(pages[:2])[:12000]
     header = pages[0][:6500]
+    file_circuit, file_docket = filename_identity(row.get("publisher_path"))
+    stamped = stamped_caption(row, header, file_circuit, file_docket)
     heading = DECISION_HEADING.search(front)
+    consent = bool(heading and heading.group("consent"))
+    if not heading and stamped and not re.search(r"(?im)^[ \t]*(?:draft|proposed)\b", header):
+        heading = re.search(
+            r"(?m)^[ \t]*(?:[O0][ \t]*P[ \t]*I[ \t]*N[ \t]*I[ \t]*O[ \t]*N AND ORDER"
+            r"|AMENDED OPINION AND ORDER(?: CORRECTING [A-Z]+ \d{1,2}[.,] \d{4} ORDER)?)[ \t]*$",
+            header,
+        )
     if not heading or DRAFT_HEADING.search(front, 0, heading.end()) or DRAFT_LABEL.search(front):
         raise InvalidDocumentError("Michigan original has no qualifying decision heading")
 
-    circuit = court_from_header(header)
-    file_circuit, file_docket = filename_identity(row.get("publisher_path"))
+    circuit = court_from_header(header, stamped=stamped)
     hints = {value for value in (row.get("circuit"), file_circuit) if value is not None}
     session_circuits = set()
     for recital in re.finditer(r"(?is)\bat a session of\b.{0,110}", front):
@@ -413,7 +445,7 @@ def identify_original(row, text):
         expected.update(document)
 
     when = filing_date(front, header, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit],
-                       require_issued=bool(heading.group("consent")))
+                       require_issued=consent)
     if any(len(document[k]) != 1 for k in expected):
         raise InvalidDocumentError("Michigan original has inconsistent case-number spellings")
     docket = ", ".join(next(iter(spellings)) for key, spellings in document.items() if key in expected)

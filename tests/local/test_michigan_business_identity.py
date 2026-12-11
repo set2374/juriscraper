@@ -35,6 +35,40 @@ def listing(path="c06-2026-000173-cb(november20,2026).pdf", *, docket=None, circ
 
 
 class MichiganBusinessIdentityTests(unittest.TestCase):
+    def test_stamped_scans_bind_county_ordinal_and_case_before_recovering_heading(self):
+        row = listing(docket="26-000173-CB")
+        stamp = "FILED by Oakland County Circuit Court 2026-000173-CB\n"
+        text = stamp + TITLE.replace("IN THE CIRCUIT COURT FOR THE COUNTY OF OAKLAND",
+                                     "SIXTH JUDICIAL CIRCUIT COURT") + SIGNATURE
+        expected = Identity("micirct6", "26-000173-CB", FILED)
+        damaged = text.replace("STATE OF MICHIGAN", "STATE OF MICIDGAN")
+        for source in (
+            damaged,
+            text.replace("OPINION AND ORDER", "0 PIN ION AND ORDER"),
+            text.replace("STATE OF", "STAIB OF").replace(
+                "OPINION AND ORDER", "AMENDED OPINION AND ORDER CORRECTING NOVEMBER 10, 2026 ORDER"
+            ),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(identify_original(row, source), expected)
+        for rejected in (
+            damaged.replace(stamp, ""),
+            damaged.replace("Oakland", "Wayne"),
+            damaged.replace("SIXTH", "SEVENTH"),
+            damaged.replace("SIXTH JUDICIAL CIRCUIT COURT", "SIXTH CIRCUIT COURT IN A PRIOR CASE"),
+            damaged.replace("2026-000173", "2026-000174"),
+            damaged.replace("Case No.", "See also"),
+            damaged.replace("MICIDGAN", "MINNESOTA"),
+            damaged.replace("11/20/26", "11/21/26"),
+            damaged.replace("OPINION AND ORDER", "0 PIN ION AND ORDER REQUESTED"),
+            damaged.replace("OPINION AND ORDER", "PROPOSED\nAMENDED OPINION AND ORDER"),
+            damaged.replace("OPINION AND ORDER", "DRAFT AMENDED OPINION AND ORDER"),
+        ):
+            with self.subTest(rejected=rejected), self.assertRaises(InvalidDocumentError):
+                identify_original(row, rejected)
+        with self.assertRaises(InvalidDocumentError):
+            identify_original(listing(), damaged)
+
     def test_punctuated_circuit_court_caption_preserves_the_exact_county(self):
         for separator in (".", ", ", ": "):
             with self.subTest(separator=separator):
