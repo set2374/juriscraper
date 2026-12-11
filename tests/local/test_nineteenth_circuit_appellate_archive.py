@@ -147,3 +147,13 @@ def test_new_original_keeps_county_specific_identity_and_exact_bytes(monkeypatch
         )[0] == "mar"
 
     asyncio.run(run())
+
+
+def test_four_venues_are_in_native_nightly_import_registry():
+    from juriscraper.lib.importer import build_module_list
+
+    modules = build_module_list("juriscraper.opinions.united_states")
+    prefix = "juriscraper.opinions.united_states.state.flacirct19"
+    assert sorted(name for name in modules if name.startswith(prefix)) == [
+        prefix + suffix for suffix in ("ind", "mar", "oke", "stl")
+    ]
