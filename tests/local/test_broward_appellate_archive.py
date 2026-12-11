@@ -8,6 +8,7 @@ import pytest
 from lxml.html import fromstring
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.importer import build_module_list
 from juriscraper.opinions.united_states.state.flacirct17bro import (
     COLUMNS, FOLDER_ENDPOINT, ORIGIN, Site, docket_numbers,
 )
@@ -118,3 +119,9 @@ def test_public_folder_transport_stops_after_a_refusal(monkeypatch):
     request, = calls
     assert request.method == "POST" and str(request.url) == FOLDER_ENDPOINT
     assert b"action=dlp_fetch_table" in request.content
+
+
+
+def test_native_nightly_module_registry_includes_the_source_once():
+    sources = build_module_list("juriscraper.opinions.united_states")
+    assert sources.count(Site.__module__) == 1

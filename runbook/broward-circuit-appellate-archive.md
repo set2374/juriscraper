@@ -10,9 +10,9 @@ Native-Code-First Review:
 
 Root-Cause Review:
 - Symptom: The Library had no Broward circuit decisions after 1982 while the official archive had 137 entries across 2021 through 2026.
-- Root cause: The Broward source was absent from the native sweep. The publisher's annual document tables require the same read request used by the public browser interface.
+- Root cause: The Broward adapter and its entry in the native state module registry were absent from the sweep. The publisher's annual document tables require the same read request used by the public browser interface.
 - Evidence: EX131 captured 137 live publication links across six annual tables and replayed the full catalogue. Original checks verified 23 decisions from 2025 and 13 from 2026. Two 2026 files contained personal license identifiers.
 - Scope: The affected class is Broward circuit appellate opinions linked from the public annual archive. The checks cover every listed year and distinguish inaccessible, incomplete, ambiguous, and restricted records.
-- Fix strategy: Extend the source-level annual archive parser and apply the existing original-verification invariant to court heading, docket, filing stamp, and page extraction. The archive provides no precedential designation.
+- Fix strategy: Register the public source through the native state module list, extend the archive parser, and apply the existing original-verification invariant to court heading, docket, filing stamp, and page extraction. The archive provides no precedential designation.
 - Regression test: `tests/local/test_broward_appellate_archive.py` covers formatted and compact dockets, mismatched case metadata, private identifiers, denial, and partial tables. The EX131 replay fixture exercises six annual responses and published originals from 2025 and 2026.
 - Blast radius: This adds one source for Broward Circuit. The previous active scraper pin remains the rollback point. Scheduled activation requires verification against the deployed court and existing intake checkpoints.
