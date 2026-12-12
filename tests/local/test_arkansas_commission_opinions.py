@@ -58,6 +58,23 @@ def test_arkansas_joint_claims_and_canonical_original():
     assert site.publisher_checkpoint_matches(item["download_urls"], item["docket_numbers"], item["case_dates"])
 
 
+def test_arkansas_claim_numero_sign_checks_identity_and_date():
+    site = parsed_site(arkworkcompcom, listing_row(docket="H506540"))
+    item = native_item(site)
+    original = cover(claim="H506540").replace("WCC NOS.", "CLAIM №")
+    assert site.identify_publisher_document(item, original) == (
+        "H506540", date(2026, 12, 3)
+    )
+    for conflict in (
+        original.replace("CLAIM №", "EXHIBIT №"),
+        original.replace("H506540", "H506541"),
+        original.replace("December 2026", "December 2025"),
+        original.replace("VICK", "JONES"),
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, conflict)
+
+
 def test_arkansas_day_first_filing_header_accepts_joined_day_and_month():
     site = parsed_site(arkworkcompcom, listing_row(day="November 18, 2026"))
     assert site.identify_publisher_document(
