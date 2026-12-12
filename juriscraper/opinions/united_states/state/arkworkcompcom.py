@@ -102,6 +102,8 @@ class Site(PublisherOriginalSite):
             raise InvalidDocumentError("Arkansas Commission catalogue contains no verified listing rows")
 
     def listing(self, anchor):
+        if any(child.tag != "br" for child in anchor):
+            raise InvalidDocumentError("Arkansas Commission listing has unverified markup")
         fields = [" ".join(field.split()) for field in anchor.xpath("text()") if field.strip()]
         parts = urlsplit(anchor.get("href"))
         if parts.netloc not in {"labor.arkansas.gov", "www.labor.arkansas.gov"}:
@@ -109,7 +111,6 @@ class Site(PublisherOriginalSite):
         url = urlunsplit(parts._replace(netloc="labor.arkansas.gov"))
         if (
             len(fields) == 4 and fields[2].startswith("AWCC#")
-            and all(child.tag == "br" for child in anchor)
             and not re.search(r"AWCC#|\bVS\.|\d{4}$", fields[1], re.I)
             and re.search(r"\sVS\.\s*\S", fields[0], re.I)
         ):
@@ -117,8 +118,8 @@ class Site(PublisherOriginalSite):
         if len(fields) != 3 or not fields[1].startswith("AWCC#") or not self.archive_contains_url(url):
             raise InvalidDocumentError("Arkansas Commission listing lacks claim or original metadata")
         filed = LISTED_DATE.search(fields[2])
-        name = re.sub(r"\s+VS\.\s*(?=\S)", " v. ", fields[0], flags=re.I)
-        if not filed or " v. " not in name:
+        name, separators = re.subn(r"\s+VS\.\s*(?=\S)", " v. ", fields[0], flags=re.I)
+        if not filed or separators != 1:
             raise InvalidDocumentError("Arkansas Commission listing lacks filing date or caption")
         return {
             "name": name,

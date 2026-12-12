@@ -16,3 +16,5 @@ Root-Cause Review:
 - Fix strategy: Extend native field recognition at the source. Compare the named hearing officer to a signed order with the exact role at the end of the same original. Retain claim and date reconciliation, URL policy, rate limits and document checks.
 - Regression test: Run positive and negative fixtures on EX131. Replay both register snapshots, four complete native extractions and the prior suite against pinned revisions. Require unchanged identities for all previously admitted register rows and preserve the two invalid month holds.
 - Blast radius: Only the shared Arkansas source adapter. Use a reversible overlay and retain the preceding Connecticut release and the data checkpoints.
+
+The first EX131 run recovered the two reviewed filings, but the nested markup counterexample exposed a separate text loss. Direct text nodes can omit a nested party, leaving an apparently complete three-field listing. Both captured registers use only line breaks inside the links. Reject other children before counting fields and require exactly one party separator.
