@@ -21,6 +21,18 @@ EMPTY_LISTING = re.compile(r"Date LINK CASE NO\. CRB\s*:\s*CLAIM NO\.", re.I)
 OPINION_BLOCKS = frozenset({"p", "div", "h2", "h3", "h4", "h5", "li", "blockquote", "td"})
 ARTICLE_BODY = "//*[contains(concat(' ',normalize-space(@class),' '),' article-body ')]"
 HTML_PARSER = html.HTMLParser(encoding="utf-8", no_network=True)
+PETITION = re.compile(r"\bpetitions?\s+for\s+review\b", re.I)
+APPEAL = re.compile(
+    rf"^This\s+appeal\s+from\s+the\s+{FILED.pattern}.{{1,750}}?\bwas\s+heard\s+"
+    rf"{FILED.pattern}\s+before\s+a\s+Compensation\s+Review\s+Board\s+panel\s+"
+    r"consisting\s+of\b.{1,600}?^OPINION$",
+    re.I | re.M | re.S,
+)
+REMAND = re.compile(
+    r"^REMAND ORDER\nPursuant\s+to\s+the\s+Supreme\s+Court\s+decision\b"
+    r".{1,1500}?\bThis\s+matter\s+is\s+remanded\s+to\s+an\s+Administrative\s+Law\s+Judge\b",
+    re.I | re.M | re.S,
+)
 
 
 def printable(value):
@@ -166,10 +178,19 @@ class Site(PublisherOriginalSite):
             or clean_attribute("case_names", name) != item["case_names"]
             or "COMPENSATION REVIEW BOARD" not in header
             or "COMMISSION" not in header
-            or "PETITION FOR REVIEW" not in body.upper()
+            or not (
+                PETITION.search(body)
+                or APPEAL.search(body)
+                or (
+                    item["download_urls"].endswith("-remand-order")
+                    and REMAND.search(body)
+                )
+            )
         ):
             raise InvalidDocumentError("Connecticut Board opinion lacks its confirmed caption and tribunal")
         docket, filed = dates_and_dockets(header)
-        if (docket, filed) != (item["docket_numbers"], item["case_dates"]):
+        if (docket, filed) != (item["docket_numbers"], item["case_dates"]) or not (
+            self.publisher_checkpoint_matches(item["download_urls"], docket, filed)
+        ):
             raise InvalidDocumentError("Connecticut Board opinion disagrees with the register docket or filing date")
         return docket, filed

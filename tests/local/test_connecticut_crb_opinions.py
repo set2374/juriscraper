@@ -114,3 +114,54 @@ def test_connworkcompcom_register_preserves_caption_when_publisher_leaves_an_emp
     assert site.identify_publisher_document(item, text) == (case["docket"], case["date"])
     with pytest.raises(InvalidDocumentError):
         site.identify_publisher_document(item, text.replace("SEPTEMBER 25", "SEPTEMBER 24"))
+
+
+HEARING = (
+    "This<br>appeal from the June 1, 2026 decision of the Administrative Law Judge "
+    "was heard July 8, 2026 before a Compensation Review Board<br>panel consisting of "
+    "two administrative law judges.<br>OPINION<br>The panel affirms."
+)
+ORDER = (
+    "REMAND ORDER<br>Pursuant to the Supreme<br>Court decision in Alpha, the "
+    "prior order is reversed. This matter is remanded to an Administrative<br>Law Judge."
+)
+
+
+@pytest.mark.parametrize(
+    "marker, suffix, accepted",
+    [
+        ("Petition<br>for<br>Review", "", True),
+        ("These Petitions for Review", "", True),
+        ("PETITIONS<br>FOR REVIEW", "", True),
+        (HEARING, "", True),
+        (ORDER, "-remand-order", True),
+        ("Petitions for reviewers", "", False),
+        ("Counterpetition for Review", "", False),
+        ("Petitions remain pending for review", "", False),
+        (HEARING.replace("was heard", "was continued"), "", False),
+        (HEARING.replace("OPINION", "NOTICE"), "", False),
+        (ORDER, "", False),
+        (ORDER.replace("is remanded", "may be remanded"), "-remand-order", False),
+        (ORDER.replace("REMAND ORDER", "PROPOSED REMAND ORDER"), "-remand-order", False),
+    ],
+)
+def test_board_proceeding_formats(marker, suffix, accepted):
+    site, item = parsed_site()
+    original = item["download_urls"]
+    url = original + suffix
+    if suffix:
+        site.listed[url] = dict(site.listed.pop(original), url=url)
+        item["download_urls"] = url
+    raw = article().replace(b"Petition for Review of the decision.", marker.encode())
+    text = site.article_text(url, raw).decode()
+    if not accepted:
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, text)
+        return
+    assert site.identify_publisher_document(item, text) == ("6999 CRB-4-25-9", date(2026, 9, 25))
+    for old, new in [("6999 CRB", "6998 CRB"), ("SEPTEMBER 25", "SEPTEMBER 26")]:
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, text.replace(old, new))
+    site.listed[url]["date"] = date(2026, 9, 24)
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, text)

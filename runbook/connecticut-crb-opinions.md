@@ -44,3 +44,22 @@ Root-Cause Review:
 - Fix strategy: Validate the source spelling against its listing, then compare only the derived case name against native output. Preserve source bytes and all remaining checks.
 - Regression test: Use the actual parsed fixture with a typographic apostrophe, confirm article identity and reject substituted titles, unrelated records and original heading changes. Replay the held articles and current register on EX131.
 - Blast radius: One source adapter. Revert by restoring the prior overlay path. No changes to publisher access, pacing, checkpoints or status labels.
+
+## Review proceedings in Board articles
+
+Native-Code-First Review:
+- Need: Recognize the Board's published language for consolidated petitions, wrapped lines, formal appeals and remand orders.
+- Search: Inspected the Connecticut register, article_text, printable, rendered_text, dates_and_dockets, the archive adapter and the native publisher checkpoint.
+- Native option: Extend the proceeding check inside identify_publisher_document and retain the existing article bytes and register comparison.
+- Gap: A single literal phrase misses plural forms, hard line breaks and two other Board document formats.
+- Decision: Apply bounded format checks to the original body. Require a panel hearing and opinion heading for the appeal form. Require a labelled remand URL, order heading and operative disposition for a remand.
+- Duplication check: No added fetch, alternate parser, name normalization or independent writer. Publication still uses the native checks.
+
+Root-Cause Review:
+- Symptom: Nine Connecticut Board articles with matching captions, docket lists and dates failed the proceeding check.
+- Root cause: Literal substring matching assumes a singular phrase on one line in every kind of decision.
+- Evidence: The December 12 register replay isolated three split phrases, four plural phrases, one appeal hearing recital and one remand order. Four separate date or caption conflicts remain held.
+- Scope: Only this Board's HTML articles. A generic appeal reference, remand citation, near-match or inconsistent identity is insufficient.
+- Fix strategy: Tolerate whitespace between words and the plural form. Bind other forms to independent hearing or order evidence. Preserve the full original and exact listing identity.
+- Regression test: On EX131 run positive and negative fixtures and replay all thirteen held documents, the full register and prior published examples. Require unchanged caption and date holds.
+- Blast radius: One state adapter on the opinion sweep. Restore the previous module path to roll back. No data migration, access change, coverage waiver or cursor change.
