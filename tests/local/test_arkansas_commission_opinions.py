@@ -194,3 +194,48 @@ def test_caption_wrap_preserves_both_parties_and_claim_field():
     for conflict in ("AWCC# H123456", "ALPHA VS. BETA", "May 3, 2024", "<span>editorial</span>"):
         with pytest.raises(InvalidDocumentError):
             parsed_site(arkworkcompcom, wrapped.replace("BROWER CO., LLC", conflict))
+
+
+@pytest.mark.parametrize("module,role", [
+    (arkworkcompcom, "ADMINISTRATIVE LAW JUDGE"),
+    (arkworkcompcom_fc, "FULL COMMISSION"),
+])
+def test_review_hold_excludes_only_the_reviewed_upload(monkeypatch, module, role):
+    held = "/wp-content/uploads/held original.pdf"
+    monkeypatch.setattr(arkworkcompcom, "REVIEW_HOLDS", frozenset({held}))
+    first = listing_row().replace("official.pdf", "held%20original.pdf")
+    alias = first.replace("www.labor", "labor")
+    sibling = listing_row()
+    site = parsed_site(module, first + alias + sibling)
+    assert len(site.listed) == 2
+    assert site.publisher_original_hold_count == 1
+    assert len(site.cases) == 1
+    item = native_item(site)
+    assert item["download_urls"].endswith("/official.pdf")
+    docket, day = site.identify_publisher_document(item, cover(role=role))
+    assert site.publisher_checkpoint_matches(item["download_urls"], docket, day)
+    for host in ("labor.arkansas.gov", "www.labor.arkansas.gov"):
+        for path in (held, held.replace(" ", "%20"), held.replace("held ", "%68eld%20")):
+            url = f"https://{host}{path}"
+            assert not site.publisher_checkpoint_matches(url, docket, day)
+            with pytest.raises(InvalidDocumentError, match="requires review"):
+                site.identify_publisher_document(dict(item, download_urls=url), cover(role=role))
+    item.pop("download_urls")
+    with pytest.raises(InvalidDocumentError, match="requires review"):
+        site.identify_publisher_document(item, cover(role=role))
+
+
+def test_all_held_register_reports_an_error(monkeypatch):
+    path = "/wp-content/uploads/official.pdf"
+    monkeypatch.setattr(arkworkcompcom, "REVIEW_HOLDS", frozenset({path}))
+    with pytest.raises(InvalidDocumentError, match="no verified listing rows"):
+        parsed_site(arkworkcompcom, listing_row())
+
+
+def test_reviewed_ledger_does_not_block_later_orders():
+    assert arkworkcompcom.original_on_hold(
+        "https://labor.arkansas.gov/wp-content/uploads/PARTAIN_KAYLA_H507508_20260915.pdf"
+    )
+    assert not arkworkcompcom.original_on_hold(
+        "https://labor.arkansas.gov/wp-content/uploads/PARTAIN_KAYLA_H507508_20260922.pdf"
+    )

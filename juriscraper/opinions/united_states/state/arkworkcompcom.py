@@ -3,7 +3,7 @@
 import asyncio
 import re
 from datetime import datetime
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
@@ -38,6 +38,49 @@ PILOT_DIGESTS = {
     "Russell_Timothy_H601688_20261207.pdf": "28035b1a4c826758f9dcddbb19eeb0dada579f9607f76feb3cdf489e54c8b178",
     "Mueller_Betty_H401671_H402846_20261113.pdf": "102606ab403bb65ddea81e4da314f38c71d4e80a5d81d4f2f2b118a0372f53ad",
 }
+
+# Reviewed upload paths, 2026-12-12. See runbook/2026-12-12-commission-review-holds.md.
+REVIEW_HOLDS = frozenset({
+    # Claim conflict
+    "/wp-content/uploads/BATTLES_LYNN_H405060_20260623.pdf",
+    "/wp-content/uploads/EDENS_G403779_20260720.pdf",
+    "/wp-content/uploads/EDENS_JAMES_H403779_20260528.pdf",
+    "/wp-content/uploads/Manues_Karen_G906188_20260105.pdf",
+    "/wp-content/uploads/Washington_Tanji_H502463_20260528.pdf",
+    # Date conflict
+    "/wp-content/uploads/BONEWELL_DAVID_H404247_20260521.pdf",
+    "/wp-content/uploads/BROWN_JASON_H503634_20261125.pdf",
+    "/wp-content/uploads/Bailey_Shawanna_H501814_20260331.pdf",
+    "/wp-content/uploads/Carrothers_Kathy_H208579_20260605.pdf",
+    "/wp-content/uploads/EDDS_PAUL_H504544_20261209.pdf",
+    "/wp-content/uploads/GILBERT_PERRY_H504204_H305403_20260729.pdf",
+    "/wp-content/uploads/Graves_Kathy_H304915_20261204.pdf",
+    "/wp-content/uploads/HOLLAND_ATHENA_H304034_20261209.pdf",
+    "/wp-content/uploads/Hall_Ethel_H402327_20260330.pdf",
+    "/wp-content/uploads/LYONS_GLORIA_H401311_H402897_20261007.pdf",
+    "/wp-content/uploads/Scruggs_Whitney_H306164_20260604.pdf",
+    "/wp-content/uploads/Stoddard_Franklin_H504160_20260420.pdf",
+    "/wp-content/uploads/Thurman_Tina_H305214_20260416.pdf",
+    "/wp-content/uploads/Vasquez_DeAmbriz_Graciela_H407968_20260728.pdf",
+    "/wp-content/uploads/Whitlock_Sheila_H400680_20260416.pdf",
+    # Document format
+    "/wp-content/uploads/MCLEVAIN_DENA_H404600_20260206.pdf",
+    "/wp-content/uploads/NASH_WILLIE_H407255_20260116.pdf",
+    # Earlier version
+    "/wp-content/uploads/CARVER_RODNEY_H503667_20260227.pdf",
+    "/wp-content/uploads/PARTAIN_KAYLA_H507508_20260915.pdf",
+    "/wp-content/uploads/Phillips_Anthony_H503459_20260610-1.pdf",
+    "/wp-content/uploads/SHOTZMAN_JACOB_H006753_20260424.pdf",
+    # Name conflict
+    "/wp-content/uploads/Ausbrooks_Mark_H203317_20240109.pdf",
+    "/wp-content/uploads/Elliott_Eric_H602887_20261210.pdf",
+    "/wp-content/uploads/FANNON_JAMES_H305681_20260303.pdf",
+    "/wp-content/uploads/HINNANT_CLIFTON_H505686_20260716.pdf",
+})
+
+
+def original_on_hold(url):
+    return unquote(urlsplit(url).path) in REVIEW_HOLDS
 
 
 def filed_date(value):
@@ -97,7 +140,13 @@ class Site(PublisherOriginalSite):
                 conflicting.add(url)
                 del self.listed[url]
                 self.publisher_original_hold_count += 1
-        self.cases.extend(self.listed.values())
+        # Keep the complete register for reconciliation. Held uploads must
+        # not consume any slots in the native rotating download budget.
+        for url, case in self.listed.items():
+            if original_on_hold(url):
+                self.publisher_original_hold_count += 1
+            else:
+                self.cases.append(case)
         if not self.cases:
             raise InvalidDocumentError("Arkansas Commission catalogue contains no verified listing rows")
 
@@ -142,7 +191,10 @@ class Site(PublisherOriginalSite):
 
     def publisher_checkpoint_matches(self, url, docket, filed):
         row = self.listed.get(url)
-        return row is not None and (row["docket"], row["date"]) == (docket, filed)
+        return (
+            row is not None and not original_on_hold(url)
+            and (row["docket"], row["date"]) == (docket, filed)
+        )
 
     def publisher_checkpoint_sha256(self, url):
         if url in self.listed:
@@ -150,6 +202,9 @@ class Site(PublisherOriginalSite):
             return PILOT_DIGESTS.get(filename)
 
     def identify_publisher_document(self, item, text):
+        url = item.get("download_urls")
+        if not url or original_on_hold(url):
+            raise InvalidDocumentError("Arkansas Commission original requires review")
         cover = " ".join(text[:3200].replace("’", "'").upper().split())
         identity = COVER_CLAIMS.search(cover)
         filing = COVER_DATE.search(cover)
