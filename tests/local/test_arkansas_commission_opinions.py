@@ -58,6 +58,32 @@ def test_arkansas_joint_claims_and_canonical_original():
     assert site.publisher_checkpoint_matches(item["download_urls"], item["docket_numbers"], item["case_dates"])
 
 
+@pytest.mark.parametrize("module,role", [
+    (arkworkcompcom, "ADMINISTRATIVE LAW JUDGE"),
+    (arkworkcompcom_fc, "FULL COMMISSION"),
+])
+@pytest.mark.parametrize("label,claim", [
+    ("AWCC NO.:", "H506540"),
+    ("AWCC NOS.", "H506540 & H507029"),
+])
+def test_arkansas_awcc_number_requires_exact_identity(module, role, label, claim):
+    site = parsed_site(module, listing_row(docket=claim.replace("&", "&amp;")))
+    original = cover(claim=claim, role=role).replace("WCC NOS.", label)
+    assert site.identify_publisher_document(native_item(site), original) == (
+        claim, date(2026, 12, 3)
+    )
+    for conflict in (
+        original.replace(label, "X" + label),
+        original.replace(label, "AWCC EXHIBIT NO."),
+        original.replace("H506540", "H506541"),
+        original.replace("December 2026", "December 2025"),
+        original.replace("VICK", "JONES"),
+        original.replace(role, "UNRELATED ISSUER"),
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(native_item(site), conflict)
+
+
 def test_arkansas_claim_numero_sign_checks_identity_and_date():
     site = parsed_site(arkworkcompcom, listing_row(docket="H506540"))
     item = native_item(site)

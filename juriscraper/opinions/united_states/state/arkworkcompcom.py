@@ -21,7 +21,7 @@ LISTED_DATE = re.compile(rf"({DATE})$", re.I)
 COVER_DATE = re.compile(rf"\b(?:OPINION(?: AND ORDER)?|ORDER) FILED\s+({DATE})\b", re.I)
 CLAIM = r"[A-Z]\d{6}"
 CLAIMS = rf"{CLAIM}(?:\s*(?:,\s*(?:&|and)?|&|and)\s*{CLAIM})*"
-COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|WCC NOS?\.?|CLAIM №|AWCC FILE №)\s*:?\s*({CLAIMS})\b", re.I)
+COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|A?WCC NOS?\.?|CLAIM №|AWCC FILE №)\s*:?\s*({CLAIMS})\b", re.I)
 ROWS = "//ul[contains(concat(' ', normalize-space(@class), ' '), ' month-list ')]/li/a[@href]"
 # Native intake already stored these seven exact, independently verified originals.
 PILOT_DIGESTS = {
