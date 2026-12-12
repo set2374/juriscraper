@@ -3,8 +3,11 @@
 import asyncio
 import re
 from datetime import date, datetime, timedelta
+from importlib.resources import files
+
 from juriscraper.lib.exceptions import InvalidDocumentError
 from juriscraper.lib.string_utils import normalize_dashes
+from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
 STATE_LINE = r"(?:PENNSYLVANIA|PA)[ \t]*\.?[ \t]*"
@@ -321,6 +324,45 @@ class Site(PublisherOriginalSite):
     pdf_path = re.compile(r"uploads/opinions/[^/?#]+\.pdf", re.I)
     page_limit = 12
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reviewed = {}
+        self.matched = set()
+
+    def filing_receipts(self):
+        path = files(__package__).joinpath("lycoming-filing-dates.json")
+        try:
+            receipts = read_catalogue_correction_packet(str(path))
+        except FileNotFoundError:
+            return {}
+        for url, row in receipts.items():
+            if (
+                not self.archive_contains_url(url)
+                or not re.fullmatch(r"[0-9a-f]{64}", row["pdf_sha256"])
+                or not re.fullmatch(r"(?:CV|CR)-[0-9]{2,6}-[0-9]{2,6}", row["docket"])
+                or date.fromisoformat(row["filed"]) > date.today()
+                or row["category"] == "Custody:"
+                or not all(row[key].strip() for key in ("name", "judge", "category"))
+                or date.fromisoformat(row["listed"]) > date.fromisoformat(row["posted"])
+            ):
+                raise InvalidDocumentError("Invalid Lycoming filing receipt")
+        return receipts
+
+    def publisher_checkpoint_sha256(self, url):
+        return self.reviewed[url]["pdf_sha256"] if url in self.reviewed else None
+
+    def publisher_checkpoint_matches(self, url, docket, filed):
+        if url not in self.reviewed:
+            return True
+        row = self.reviewed[url]
+        return url in self.matched and (docket, filed.isoformat()) == (row["docket"], row["filed"])
+
+    async def download_content(self, download_url, doctor_is_available=True, media_root=""):
+        if download_url in self.reviewed:
+            # These receipts only attest stored originals. Never reuse one for new intake.
+            raise InvalidDocumentError("Lycoming original requires renewed verification")
+        return await super().download_content(download_url, doctor_is_available, media_root)
+
     def parse_register_page(self, html):
         candidates = []
         for item in html.xpath("//div[@class='opinion']"):
@@ -342,17 +384,27 @@ class Site(PublisherOriginalSite):
             if release > date.today():
                 raise ValueError("Future posting date in Lycoming register")
 
+            self.matched.discard(link)
             if not name or not judge or listed > release or category == "Custody:":
                 self.publisher_original_hold_count += 1
                 candidate = None
             else:
                 candidate = dict(name=name, date=listed, url=link, judge=judge, docket="")
+                if link in self.reviewed:
+                    row = self.reviewed[link]
+                    if (name, judge, category, listed.isoformat(), release.isoformat()) == (
+                        row["name"], row["judge"], row["category"], row["listed"], row["posted"]
+                    ):
+                        self.matched.add(link)
+                        candidate.update(date=date.fromisoformat(row["filed"]), docket=row["docket"])
             candidates.append((release, link, candidate))
         if not candidates or any(old[0] < new[0] for old, new in zip(candidates, candidates[1:])):
             raise ValueError("Lycoming register is empty or unordered")
         return candidates
 
     async def _process_html(self):
+        self.reviewed = self.filing_receipts()
+        self.matched.clear()
         cutoff = date.today() - timedelta(days=14)
         seen = set()
         previous_posted = date.today()

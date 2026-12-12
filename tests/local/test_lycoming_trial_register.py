@@ -442,3 +442,63 @@ class LycomingRegisterTests(IsolatedAsyncioTestCase):
             page = html.fromstring(listing(now, "wrong.pdf").replace(lycoming.Site.origin, url))
             with self.assertRaisesRegex(ValueError, "decision identity"):
                 site.parse_register_page(page)
+
+
+class FilingReceiptTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.site = lycoming.Site()
+        self.addAsyncCleanup(self.site.close_session)
+        self.url = self.site.origin + "/uploads/opinions/archive.pdf"
+        self.row = dict(
+            name="Case v. Party", judge=JUDGE, listed=FILED.isoformat(),
+            posted=FILED.isoformat(), category="Civil:", docket="CV-26-00123",
+            filed=(FILED + timedelta(days=1)).isoformat(), pdf_sha256="a" * 64,
+        )
+        self.page = listing(FILED, "archive.pdf")
+
+    def install(self, **changes):
+        from unittest.mock import patch
+        packet = {self.url: dict(self.row, **changes)}
+        with patch.object(lycoming, "read_catalogue_correction_packet", return_value=packet):
+            self.site.reviewed = self.site.filing_receipts()
+
+    def test_reviewed_date_is_exact_in_both_directions(self):
+        for offset in (-13, 1, 5):
+            filed = FILED + timedelta(days=offset)
+            self.install(filed=filed.isoformat())
+            posted, link, item = self.site.parse_register_page(html.fromstring(self.page))[0]
+            self.assertEqual((posted, link, item["date"]), (FILED, self.url, filed))
+            self.assertEqual(self.site.publisher_checkpoint_sha256(link), "a" * 64)
+            self.assertTrue(self.site.publisher_checkpoint_matches(link, "CV-26-00123", filed))
+            self.assertFalse(self.site.publisher_checkpoint_matches(link, "CV-26-00124", filed))
+            self.assertFalse(self.site.publisher_checkpoint_matches(link, "CV-26-00123", FILED))
+            self.assertIsNone(self.site.publisher_checkpoint_sha256(link + ".pdf"))
+
+    def test_changed_identity_clears_an_earlier_match(self):
+        for field, value in (
+            ("name", "Different"), ("category", "Criminal:"), ("judge", "Other"),
+            ("listed", "2026-06-25"), ("posted", "2026-06-27"),
+        ):
+            self.install()
+            self.site.parse_register_page(html.fromstring(self.page))
+            self.install(**{field: value})
+            row = self.site.parse_register_page(html.fromstring(self.page))[0][2]
+            self.assertEqual((row["date"], row["docket"]), (FILED, ""))
+            self.assertFalse(self.site.publisher_checkpoint_matches(
+                self.url, self.row["docket"], date.fromisoformat(self.row["filed"])
+            ))
+
+    async def test_no_new_intake_or_restricted_row(self):
+        self.install()
+        self.site.parse_register_page(html.fromstring(self.page))
+        with self.assertRaises(InvalidDocumentError):
+            await self.site.download_content(self.url)
+        restricted = html.fromstring(self.page.replace("Civil:", "Custody:"))
+        self.assertIsNone(self.site.parse_register_page(restricted)[0][2])
+        self.assertEqual(self.site.publisher_original_hold_count, 1)
+
+    def test_reject_invalid_receipt(self):
+        for invalid in ({"pdf_sha256": "x" * 64}, {"docket": ""}, {"category": "Custody:"},
+                        {"filed": "2999-02-01"}, {"posted": "2026-06-01"}):
+            with self.assertRaises(InvalidDocumentError):
+                self.install(**invalid)
