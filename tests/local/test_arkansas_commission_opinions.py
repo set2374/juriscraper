@@ -152,3 +152,45 @@ def test_native_national_sweep_discovers_both_arkansas_commission_sources():
     modules = build_module_list("juriscraper.opinions.united_states")
     assert modules.count(arkworkcompcom.__name__) == 1
     assert modules.count(arkworkcompcom_fc.__name__) == 1
+
+
+@pytest.mark.parametrize("label", ["AWCC №", "AWCC FILE №"])
+def test_commission_number_symbol(label):
+    site = parsed_site(arkworkcompcom, listing_row(docket="H506540"))
+    body = cover(claim="H506540").replace("WCC NOS.", label).replace("OPINION FILED", "OPINION & ORDER FILED")
+    assert site.identify_publisher_document(native_item(site), body)[0] == "H506540"
+    for other in ["EXHIBIT №", "XAWCC №", "AWCC EXHIBIT №"]:
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(native_item(site), body.replace(label, other))
+
+
+def test_signed_chief_title_requires_matching_hearing_officer_and_role():
+    site = parsed_site(arkworkcompcom, listing_row())
+    hearing = cover(role="Chief Administrative Law A. Judge-Smith on December 1").replace(
+        "before the Chief", "before Chief"
+    )
+    signed = hearing + "record " * 600 + (
+        "IT IS SO ORDERED.\n_______\nHonorable A. Judge-Smith\nChief Administrative Law Judge\n16\f"
+    )
+    assert site.identify_publisher_document(native_item(site), signed)[1] == date(2026, 12, 3)
+    for conflict in (
+        hearing, signed.replace("Honorable A.", "Honorable B."),
+        signed.replace("IT IS SO ORDERED.", "Quoted opinion"),
+        signed.replace("3 December", "4 December"), signed.replace("H506540", "H506541"),
+        signed + "Further proceedings", signed.replace("Law A.", "Law B."),
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(native_item(site), conflict)
+    full = parsed_site(arkworkcompcom_fc, listing_row())
+    with pytest.raises(InvalidDocumentError):
+        full.identify_publisher_document(native_item(full), signed)
+
+
+def test_caption_wrap_preserves_both_parties_and_claim_field():
+    wrapped = listing_row().replace("VS. MARTIN BROWER", "VS.MARTIN<br>BROWER")
+    site = parsed_site(arkworkcompcom_fc, wrapped)
+    assert site.cases[0]["name"] == "VICK v. MARTIN BROWER CO., LLC"
+    assert site.cases[0]["docket"] == "H506540 & H507029"
+    for conflict in ("AWCC# H123456", "ALPHA VS. BETA", "May 3, 2024", "<span>editorial</span>"):
+        with pytest.raises(InvalidDocumentError):
+            parsed_site(arkworkcompcom, wrapped.replace("BROWER CO., LLC", conflict))

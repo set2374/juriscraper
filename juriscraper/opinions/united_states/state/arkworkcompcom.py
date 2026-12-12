@@ -21,7 +21,12 @@ LISTED_DATE = re.compile(rf"({DATE})$", re.I)
 COVER_DATE = re.compile(rf"\b(?:OPINION(?: AND ORDER)?|ORDER) FILED\s+({DATE})\b", re.I)
 CLAIM = r"[A-Z]\d{6}"
 CLAIMS = rf"{CLAIM}(?:\s*(?:,\s*(?:&|and)?|&|and)\s*{CLAIM})*"
-COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|A?WCC NOS?\.?|CLAIM №|AWCC FILE №)\s*:?\s*({CLAIMS})\b", re.I)
+COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|A?WCC NOS?\.?|CLAIM №|AWCC(?: FILE)? №)\s*:?\s*({CLAIMS})\b", re.I)
+HEARING_OFFICER = re.compile(r"\bHEARING BEFORE CHIEF ADMINISTRATIVE LAW ([A-Z][A-Z.' -]{2,75}?) ON\b")
+SIGNED_ORDER = re.compile(
+    r"\bIT IS SO ORDERED\. _+ HONORABLE ([A-Z][A-Z.' -]{2,75}?) "
+    r"CHIEF ADMINISTRATIVE LAW JUDGE(?: \d+)?$"
+)
 ROWS = "//ul[contains(concat(' ', normalize-space(@class), ' '), ' month-list ')]/li/a[@href]"
 # Native intake already stored these seven exact, independently verified originals.
 PILOT_DIGESTS = {
@@ -102,10 +107,17 @@ class Site(PublisherOriginalSite):
         if parts.netloc not in {"labor.arkansas.gov", "www.labor.arkansas.gov"}:
             raise InvalidDocumentError("Arkansas Commission listing links to a different publisher")
         url = urlunsplit(parts._replace(netloc="labor.arkansas.gov"))
+        if (
+            len(fields) == 4 and fields[2].startswith("AWCC#")
+            and all(child.tag == "br" for child in anchor)
+            and not re.search(r"AWCC#|\bVS\.|\d{4}$", fields[1], re.I)
+            and re.search(r"\sVS\.\s*\S", fields[0], re.I)
+        ):
+            fields = [fields[0] + " " + fields[1], *fields[2:]]
         if len(fields) != 3 or not fields[1].startswith("AWCC#") or not self.archive_contains_url(url):
             raise InvalidDocumentError("Arkansas Commission listing lacks claim or original metadata")
         filed = LISTED_DATE.search(fields[2])
-        name = re.sub(r"\s+VS\.\s+", " v. ", fields[0], flags=re.I)
+        name = re.sub(r"\s+VS\.\s*(?=\S)", " v. ", fields[0], flags=re.I)
         if not filed or " v. " not in name:
             raise InvalidDocumentError("Arkansas Commission listing lacks filing date or caption")
         return {
@@ -141,9 +153,16 @@ class Site(PublisherOriginalSite):
         identity = COVER_CLAIMS.search(cover)
         filing = COVER_DATE.search(cover)
         claimant = caption_words(item["case_names"].upper().split(" V. ", 1)[0])
+        role_confirmed = self.expected_cover_role in cover
+        if not role_confirmed and self.expected_cover_role == "ADMINISTRATIVE LAW JUDGE":
+            # A shortened hearing title requires the same officer's signed title.
+            hearing = HEARING_OFFICER.search(cover)
+            closing = " ".join(text[-800:].replace("’", "'").upper().split())
+            signed = SIGNED_ORDER.search(closing)
+            role_confirmed = bool(hearing and signed and hearing[1] == signed[1])
         if (
             "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" not in cover
-            or self.expected_cover_role not in cover
+            or not role_confirmed
             or not claimant
             or not re.search(rf"\b{re.escape(claimant)}\b", caption_words(cover[:900]))
             or not identity or not filing
