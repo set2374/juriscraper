@@ -466,3 +466,44 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         row = listing("corrected-opinion-c17-2026-000173-cb.pdf", circuit=17)
         with self.assertRaisesRegex(InvalidDocumentError, "court"):
             identify_original(row,TITLE + RECITAL)
+
+    def test_clerk_stamp_conflict_blocks_an_otherwise_complete_original(self):
+        stamp = "FILED by Oakland County Circuit Court    2026-000174-CB\n11/20/2026\n"
+        for original in (stamp + TITLE, stamp + TITLE + SIGNATURE,
+                         stamp.replace("000174-CB", "000173-CZ") + TITLE + RECITAL):
+            with self.subTest(original=original), self.assertRaisesRegex(InvalidDocumentError, "stamp"):
+                identify_original(listing(), original)
+        # A document quoted inside an opinion is not the cover stamp.
+        self.assertEqual(identify_original(listing(), TITLE + RECITAL + "\f" + stamp).filed, FILED)
+
+    def test_clerk_filing_column_is_independent_of_caption_fragment(self):
+        row = listing("c16-2026-173-cb.pdf", circuit=16)
+        title = TITLE.replace("OAKLAND", "MACOMB")
+        stamp = "FILED by Macomb County Circuit Court          2026-000173-CB\n"
+        day = "   11/20/2026                               EXAMPLE, INC.\n"
+        for value in (day, day.replace("2026 ", "2026 1:15:03 PM ")):
+            self.assertEqual(identify_original(row, stamp + value + title).filed, FILED)
+        for prefix in (
+            stamp.replace("000173", "000174") + day, stamp.replace("Macomb", "Oakland") + day,
+            stamp.replace("2026-000173-CB", "") + day, stamp + day.replace("11/20", "11/21"),
+            stamp + "11/20/2026 Example was filed later\n", stamp + day.replace("INC.", "11/21/2026"),
+            stamp + day.replace("EXAMPLE, INC.", "hearing was held"),
+        ):
+            with self.subTest(prefix=prefix), self.assertRaises(InvalidDocumentError):
+                identify_original(row, prefix + title)
+
+    def test_judicial_timestamp_confirms_the_signer_on_the_last_page(self):
+        footer = (
+            "IT IS SO ORDERED.\n   Date: ----\n"
+            '   ""signed by ALICE SMITH 11/19/2026 04:42:26 SBdAWlco\n'
+            "------    Hon. Alice B. Smith, Circuit Court Judge\n\n5\n"
+        )
+        self.assertEqual(identify_original(listing(), TITLE + footer).filed, date(2026, 11, 19))
+        for bad in (
+            footer.replace("ALICE", "BOB"), footer.replace("SMITH", "JONES"),
+            footer.replace("11/19", "11/12"), footer.replace("04:42:26", "29:99:99"),
+            footer.replace("ORDERED", "REQUESTED"), footer.replace("Circuit Court Judge", "Attorney"),
+            footer + "\fAppendix", footer.replace("signed by", "submitted by"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(InvalidDocumentError):
+                identify_original(listing(), TITLE + bad)
