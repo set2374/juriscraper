@@ -239,3 +239,47 @@ def test_reviewed_ledger_does_not_block_later_orders():
     assert not arkworkcompcom.original_on_hold(
         "https://labor.arkansas.gov/wp-content/uploads/PARTAIN_KAYLA_H507508_20260922.pdf"
     )
+
+
+@pytest.mark.parametrize("module,role,label,heading", [
+    (arkworkcompcom, "ADMINISTRATIVE LAW JUDGE", "CLAIM NOS.:", "NUNC PRO TUNC ORDER ENTERED"),
+    (arkworkcompcom, "ADMINISTRATIVE LAW JUDGE", "CLAIM №s", "OPINION & ORDER FILED"),
+    (arkworkcompcom_fc, "FULL COMMISSION", "FILE NO.", "ORDER FILED"),
+])
+def test_commission_caption_precedes_referenced_order(module, role, label, heading):
+    site = parsed_site(module, listing_row())
+    original = cover(role=role).replace("WCC NOS.", label).replace("OPINION FILED", heading)
+    original += "This amends my Opinion filed December 1, 2026 on Claim № H506540."
+    item = native_item(site)
+    assert site.identify_publisher_document(item, original) == ("H506540 & H507029", date(2026, 12, 3))
+    for conflict in (
+        original.replace("3 December", "2 December"),
+        original.replace("H507029", "H507030"),
+        original.replace(label, "EXHIBIT NO.") + " WCC NOS. H506540 & H507029",
+        original.replace(role, "UNKNOWN") + "\f" + role,
+        original.replace("3 December", "33 December"),
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, conflict)
+
+
+@pytest.mark.parametrize("header", [
+    "Vick – H5065400", "VICK- H506541", "VICK, AWCC No. H506541",
+    "Vick — H506540 & H507030", "VICK – H506540, H507030",
+])
+def test_commission_repeated_claim_headers(header):
+    site = parsed_site(arkworkcompcom, listing_row())
+    item = native_item(site)
+    valid = cover() + "\f VICK – H507029\nSee Smith – H123456.\fClaim H123456 was cited.\n"
+    assert site.identify_publisher_document(item, valid) == ("H506540 & H507029", date(2026, 12, 3))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, valid + "\f\n  " + header + "\nOrder text")
+
+
+@pytest.mark.parametrize("name", [
+    "GILMORE_TC_H406302_20250811.pdf", "CALLOWAY_JUSTIN_H204853_20240723.pdf",
+])
+def test_conflicting_page_ledger(name):
+    url = f"https://www.labor.arkansas.gov/wp-content/uploads/{name}"
+    assert arkworkcompcom.original_on_hold(url)
+    assert not arkworkcompcom.original_on_hold(url.replace(".pdf", "_later.pdf"))
