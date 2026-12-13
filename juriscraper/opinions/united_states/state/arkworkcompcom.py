@@ -19,19 +19,23 @@ DATE = (
 )
 LISTED_DATE = re.compile(rf"({DATE})$", re.I)
 COVER_DATE = re.compile(
-    r"\b(?:(?:OPINION(?: (?:AND|&) ORDER)?|ORDER) FILED|NUNC PRO TUNC ORDER ENTERED)"
-    rf"\s+({DATE})\b", re.I,
+    r"\b(?:(?:OPINION(?: (?:AND|&) ORDER| TO DISMISS WITHOUT PREJUDICE)?|ORDER)"
+    rf" FILED|NUNC PRO TUNC ORDER ENTERED)\b(?:\s+({DATE})\b)?", re.I,
 )
 CLAIM = r"[A-Z]\d{6}"
-CLAIMS = rf"{CLAIM}(?:\s*(?:,\s*(?:&|and)?|&|and)\s*{CLAIM})*"
+SEPARATOR = r"(?:,\s*(?:&|and)?|&|and)"
+CLAIMS = rf"{CLAIM}(?:\s*{SEPARATOR}\s*{CLAIM})*"
 CLAIM_LABEL = r"(?:(?:CLAIM|A?WCC|FILE) NOS?\.?|CLAIM №S?|AWCC(?: FILE)? №)"
-COVER_CLAIMS = re.compile(rf"\b{CLAIM_LABEL}\s*:?\s*({CLAIMS})\b", re.I)
+DOCUMENT_CLAIMS = rf"{CLAIM}(?:\s*(?:{SEPARATOR}|/)\s*{CLAIM})*"
+COVER_CLAIMS = re.compile(rf"\b{CLAIM_LABEL}\s*:?\s*({DOCUMENT_CLAIMS})\b", re.I)
 # Running headings may repeat just one claim or contain a mistyped number.
 HEADER_NUMBER = r"[A-Z]\d{6,7}"
 PAGE_HEADER = re.compile(
     rf"(?:[A-Z][A-Z.'’ -]{{0,65}}? *[-–—,] *)?(?:{CLAIM_LABEL} *:? *)?"
-    rf"({HEADER_NUMBER}(?: *(?:, *(?:&|AND)?|&|AND) *{HEADER_NUMBER})*)"
+    rf"({HEADER_NUMBER}(?: *(?:, *(?:&|AND)?|/|&|AND) *{HEADER_NUMBER})*)(?: \d{{1,3}})?"
 )
+ALJ_HEARING = re.compile(r"\bHEARING BEFORE ADMINISTRATIVE LAW JUDGE ([A-Z][A-Z.' -]{2,75}?), ON\b")
+ALJ_SIGNATURE = re.compile(r"\bIT IS SO ORDERED\. _+ ([A-Z][A-Z.' -]{2,75}?) ADMINISTRATIVE LAW JUDGE(?: \d+)?$")
 HEARING_OFFICER = re.compile(r"\bHEARING BEFORE CHIEF ADMINISTRATIVE LAW ([A-Z][A-Z.' -]{2,75}?) ON\b")
 SIGNED_ORDER = re.compile(
     r"\bIT IS SO ORDERED\. _+ HONORABLE ([A-Z][A-Z.' -]{2,75}?) "
@@ -222,9 +226,14 @@ class Site(PublisherOriginalSite):
         filing = COVER_DATE.search(cover)
         # An order can quote an earlier opinion with a different claim or date.
         caption = cover[:filing.start()] if filing else ""
-        identities = COVER_CLAIMS.findall(caption)
+        identities = list(COVER_CLAIMS.finditer(caption))
         claimant = caption_words(item["case_names"].upper().split(" V. ", 1)[0])
         role_confirmed = self.expected_cover_role in cover
+        issuer = "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" in caption
+        if not issuer and caption.startswith("AWCC CLAIM NO.") and self.expected_cover_role == "ADMINISTRATIVE LAW JUDGE":
+            hearing = ALJ_HEARING.search(cover)
+            signed = ALJ_SIGNATURE.search(" ".join(text[-800:].replace("’", "'").upper().split()))
+            issuer = bool(hearing and signed and hearing[1] == signed[1])
         if not role_confirmed and self.expected_cover_role == "ADMINISTRATIVE LAW JUDGE":
             # A shortened hearing title requires the same officer's signed title.
             hearing = HEARING_OFFICER.search(cover)
@@ -232,14 +241,20 @@ class Site(PublisherOriginalSite):
             signed = SIGNED_ORDER.search(closing)
             role_confirmed = bool(hearing and signed and hearing[1] == signed[1])
         if (
-            "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" not in cover
+            not issuer
             or not role_confirmed
             or not claimant
             or not re.search(rf"\b{re.escape(claimant)}\b", caption_words(caption[:900]))
-            or len(identities) != 1 or not filing
+            or not identities or not filing or not filing[1]
         ):
             raise InvalidDocumentError("Arkansas Commission original lacks matching issuing or claimant identity")
-        docket = canonical_docket(identities[0])
+        if len(identities) > 1:
+            for i, match in enumerate(identities):
+                end = identities[i + 1].start() if i + 1 < len(identities) else len(caption)
+                block = caption_words(caption[match.end():end])
+                if not re.search(rf"\b{re.escape(claimant)} EMPLOYEE CLAIMANT\b", block):
+                    raise InvalidDocumentError("Commission joint caption has inconsistent claimants")
+        docket = canonical_docket(" & ".join(m[1].replace("/", "&") for m in identities))
         try:
             filed = filed_date(filing[1])
         except ValueError as exc:
@@ -249,7 +264,10 @@ class Site(PublisherOriginalSite):
         claims = set(docket.split(" & "))
         for page in pages:
             first_line = page.lstrip().partition("\n")[0]
-            header = PAGE_HEADER.fullmatch(" ".join(first_line.upper().split()))
+            line = " ".join(first_line.upper().split())
+            if line.startswith(claimant + " "):
+                line = line[len(claimant) + 1:].lstrip("-–—, ")
+            header = PAGE_HEADER.fullmatch(line)
             if header and not claims.issuperset(re.findall(HEADER_NUMBER, header[1])):
                 raise InvalidDocumentError("Commission page header disagrees with the cover claim")
         if "NOT DESIGNATED FOR PUBLICATION" in cover[:160]:
