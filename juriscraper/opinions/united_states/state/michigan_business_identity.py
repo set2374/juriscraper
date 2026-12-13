@@ -148,6 +148,35 @@ def printed_dockets(header, county):
     return verified
 
 
+def wayne_scan_dockets(row, caption, file_docket):
+    """Read a single scanned Wayne label only with full filename corroboration."""
+    if (
+        not file_docket or file_docket[4] or file_docket[3].upper() != "CB"
+        or not re.fullmatch(r"20[0-9]{2}", file_docket[1])
+        or not re.fullmatch(r"[0-9]{6}", file_docket[2])
+        or not int(file_docket[2])
+        or re.search(r"\bconsolidat\w*", caption, re.I)
+        or len(re.findall(r"\b[0-9]{2,4}[-–—][0-9O]+[-–—][A-Z]{2,4}\b", caption, re.I)) != 1
+        or len(re.findall(r"\b(?:case|file|docket)\s*(?:no\b|number\b|#)", caption, re.I)) != 1
+    ):
+        return {}
+    if row.get("docket"):
+        listed = DOCKET.fullmatch(row["docket"].strip())
+        if (
+            not listed or listed[4] or listed[1] not in (file_docket[1], file_docket[1][-2:])
+            or listed[2] != file_docket[2] or listed[3].upper() != "CB"
+        ):
+            return {}
+    label = re.search(
+        r"(?m)\bCase No[.:][ \t]+([0-9]{2})[-–—](O{0,5}[0-9]{1,6})[-–—]CB[ \t]*$",
+        caption,
+    )
+    if not label or label[1] != file_docket[1][-2:] or label[2].replace("O", "0") != file_docket[2]:
+        return {}
+    # Only the docket label is normalized. The original text remains untouched.
+    return printed_dockets(f"Case No. {label[1]}-{file_docket[2]}-CB", CIRCUITS[3])
+
+
 def consolidated_caption_dockets(caption, expected):
     """Read number-only rows in an explicitly labelled consolidation column."""
     lines = [line for line in caption.splitlines() if line.strip()]
@@ -455,6 +484,8 @@ def identify_original(row, text):
     expected = expected_docket_keys(row.get("docket"), file_docket)
     document = printed_dockets(header, CIRCUITS[circuit])
     if decision := DECISION_HEADING.search(header):
+        if not document and circuit == 3 and row.get("circuit") == file_circuit == 3:
+            document = wayne_scan_dockets(row, header[:decision.start()], file_docket)
         for key, spellings in consolidated_caption_dockets(header[:decision.start()], expected).items():
             document.setdefault(key, set()).update(spellings)
     if not expected or not expected <= document.keys() or any(len(document[k]) != 1 for k in expected):

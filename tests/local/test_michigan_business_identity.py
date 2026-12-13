@@ -530,6 +530,8 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
             dict(row, docket="26-000174-CB"), dict(row, docket="26-OOO173-CB"),
             dict(row, circuit=6), dict(row, catalogue_date=date(2026, 12, 12)),
             dict(row, publisher_path="c03-2026-173-cb.pdf"),
+            dict(row, docket="1926-000173-CB"), dict(row, docket="26-173-CB"),
+            dict(row, docket="26-000173-CB-A"),
             dict(row, publisher_path="c03-2026-000173-cb-A.pdf"),
         ):
             with self.subTest(row=bad_row), self.assertRaises(InvalidDocumentError):
