@@ -514,6 +514,9 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         for label in (
             "Case No. 26—OO0173—CB", "Case No: 26-OOO173-CB",
             "Case No. 26—000173-CB", "Case No. 26-O00173—CB",
+            "professional limited liability company                   Case No: 26-OOO173-CB",
+            "AM                  Case No. 26—OO0173—CB",
+            "Plaintiffs,                Case No. 26—000173—CB",
         ):
             with self.subTest(label=label):
                 text = template.replace("Case No. 26-000173-CB", label)
