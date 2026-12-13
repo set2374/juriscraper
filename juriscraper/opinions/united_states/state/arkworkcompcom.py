@@ -18,10 +18,20 @@ DATE = (
     rf"(?:(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s*(?:{MONTHS})\s+\d{{4}})"
 )
 LISTED_DATE = re.compile(rf"({DATE})$", re.I)
-COVER_DATE = re.compile(rf"\b(?:OPINION(?: AND ORDER)?|ORDER) FILED\s+({DATE})\b", re.I)
+COVER_DATE = re.compile(
+    r"\b(?:(?:OPINION(?: (?:AND|&) ORDER)?|ORDER) FILED|NUNC PRO TUNC ORDER ENTERED)"
+    rf"\s+({DATE})\b", re.I,
+)
 CLAIM = r"[A-Z]\d{6}"
 CLAIMS = rf"{CLAIM}(?:\s*(?:,\s*(?:&|and)?|&|and)\s*{CLAIM})*"
-COVER_CLAIMS = re.compile(rf"\b(?:CLAIM NOS?\.?|A?WCC NOS?\.?|CLAIM №|AWCC(?: FILE)? №)\s*:?\s*({CLAIMS})\b", re.I)
+CLAIM_LABEL = r"(?:(?:CLAIM|A?WCC|FILE) NOS?\.?|CLAIM №S?|AWCC(?: FILE)? №)"
+COVER_CLAIMS = re.compile(rf"\b{CLAIM_LABEL}\s*:?\s*({CLAIMS})\b", re.I)
+# Running headings may repeat just one claim or contain a mistyped number.
+HEADER_NUMBER = r"[A-Z]\d{6,7}"
+PAGE_HEADER = re.compile(
+    rf"(?:[A-Z][A-Z.'’ -]{{0,65}}? *[-–—,] *)?(?:{CLAIM_LABEL} *:? *)?"
+    rf"({HEADER_NUMBER}(?: *(?:, *(?:&|AND)?|&|AND) *{HEADER_NUMBER})*)"
+)
 HEARING_OFFICER = re.compile(r"\bHEARING BEFORE CHIEF ADMINISTRATIVE LAW ([A-Z][A-Z.' -]{2,75}?) ON\b")
 SIGNED_ORDER = re.compile(
     r"\bIT IS SO ORDERED\. _+ HONORABLE ([A-Z][A-Z.' -]{2,75}?) "
@@ -43,8 +53,10 @@ PILOT_DIGESTS = {
 REVIEW_HOLDS = frozenset({
     # Claim conflict
     "/wp-content/uploads/BATTLES_LYNN_H405060_20260623.pdf",
+    "/wp-content/uploads/CALLOWAY_JUSTIN_H204853_20240723.pdf",
     "/wp-content/uploads/EDENS_G403779_20260720.pdf",
     "/wp-content/uploads/EDENS_JAMES_H403779_20260528.pdf",
+    "/wp-content/uploads/GILMORE_TC_H406302_20250811.pdf",
     "/wp-content/uploads/Manues_Karen_G906188_20260105.pdf",
     "/wp-content/uploads/Washington_Tanji_H502463_20260528.pdf",
     # Date conflict
@@ -205,9 +217,12 @@ class Site(PublisherOriginalSite):
         url = item.get("download_urls")
         if not url or original_on_hold(url):
             raise InvalidDocumentError("Arkansas Commission original requires review")
-        cover = " ".join(text[:3200].replace("’", "'").upper().split())
-        identity = COVER_CLAIMS.search(cover)
+        pages = iter(text.split("\f"))
+        cover = " ".join(next(pages)[:3200].replace("’", "'").upper().split())
         filing = COVER_DATE.search(cover)
+        # An order can quote an earlier opinion with a different claim or date.
+        caption = cover[:filing.start()] if filing else ""
+        identities = COVER_CLAIMS.findall(caption)
         claimant = caption_words(item["case_names"].upper().split(" V. ", 1)[0])
         role_confirmed = self.expected_cover_role in cover
         if not role_confirmed and self.expected_cover_role == "ADMINISTRATIVE LAW JUDGE":
@@ -220,14 +235,23 @@ class Site(PublisherOriginalSite):
             "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" not in cover
             or not role_confirmed
             or not claimant
-            or not re.search(rf"\b{re.escape(claimant)}\b", caption_words(cover[:900]))
-            or not identity or not filing
+            or not re.search(rf"\b{re.escape(claimant)}\b", caption_words(caption[:900]))
+            or len(identities) != 1 or not filing
         ):
             raise InvalidDocumentError("Arkansas Commission original lacks matching issuing or claimant identity")
-        docket = canonical_docket(identity[1])
-        filed = filed_date(filing[1])
+        docket = canonical_docket(identities[0])
+        try:
+            filed = filed_date(filing[1])
+        except ValueError as exc:
+            raise InvalidDocumentError("Invalid Commission filing date") from exc
         if (docket, filed) != (item["docket_numbers"], item["case_dates"]):
             raise InvalidDocumentError("Arkansas Commission original and catalogue disagree on claim or filing date")
+        claims = set(docket.split(" & "))
+        for page in pages:
+            first_line = page.lstrip().partition("\n")[0]
+            header = PAGE_HEADER.fullmatch(" ".join(first_line.upper().split()))
+            if header and not claims.issuperset(re.findall(HEADER_NUMBER, header[1])):
+                raise InvalidDocumentError("Commission page header disagrees with the cover claim")
         if "NOT DESIGNATED FOR PUBLICATION" in cover[:160]:
             item["precedential_statuses"] = "Unpublished"
         return docket, filed
