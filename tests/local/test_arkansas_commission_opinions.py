@@ -283,3 +283,47 @@ def test_conflicting_page_ledger(name):
     url = f"https://www.labor.arkansas.gov/wp-content/uploads/{name}"
     assert arkworkcompcom.original_on_hold(url)
     assert not arkworkcompcom.original_on_hold(url.replace(".pdf", "_later.pdf"))
+
+
+def test_joint_claim_blocks_each_require_the_same_claimant():
+    site = parsed_site(arkworkcompcom, listing_row("H506540 &amp; H507029 &amp; H507030"))
+    item = native_item(site)
+    original = cover(claim="H506540 JASPER VICK, EMPLOYEE CLAIMANT\nCLAIM NOS. H507029/H507030")
+    assert site.identify_publisher_document(item, original)[0] == item["docket_numbers"]
+    for altered in (
+        original.replace("JASPER VICK", "ALICE SMITH"),
+        original.replace("JASPER L. VICK", "ALICE SMITH"),
+        original.replace("H507030", "H507029"),
+        original.replace("/H507030", ""),
+        original + "\fVICK - H506540/H507029/H507031    2",
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, altered)
+
+
+def test_abbreviated_awcc_requires_same_signed_judge():
+    site = parsed_site(arkworkcompcom, listing_row("H506540"))
+    original = cover(claim="H506540").replace(
+        "BEFORE THE ARKANSAS WORKERS’ COMPENSATION COMMISSION", "AWCC"
+    ).replace("WCC NOS.", "CLAIM NO.:").replace(
+        "before the ADMINISTRATIVE LAW JUDGE", "before Administrative Law Judge Jane Doe, on December 2"
+    )
+    signed = original + "\fVick H506540\nIT IS SO ORDERED. ____ Jane Doe Administrative Law Judge 2"
+    assert site.identify_publisher_document(native_item(site), signed)[0] == "H506540"
+    for altered in (
+        original, signed.replace("AWCC", "OTHER"), signed.replace("Jane Doe,", "Jane Smith,"),
+        signed.replace("Vick H506540", "Vick H506541"),
+        signed.replace("IT IS SO ORDERED.", "Other"),
+    ):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(native_item(site), altered)
+
+
+def test_dismissal_caption_cannot_borrow_a_date_from_the_body():
+    site = parsed_site(arkworkcompcom, listing_row())
+    original = cover().replace("OPINION FILED", "OPINION TO DISMISS WITHOUT PREJUDICE FILED")
+    assert site.identify_publisher_document(native_item(site), original)[1] == date(2026, 12, 3)
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(
+            native_item(site), original.replace("3 December", "unknown December") + " Opinion filed 3 December 2026"
+        )

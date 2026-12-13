@@ -16,3 +16,10 @@ Root-Cause Review:
 - Fix strategy: Use the first filing heading, its preceding claim block and the issuing role. Compare subsequent page identifiers to the verified set. Retain the two conflicting originals for manual review and exclude their URLs from checkpoint credit.
 - Regression test: Exercise signed order variants, disputed headers on unlisted paths, conflicting cover data, body references, joint claims and sibling URLs. Replay both saved registers and stored text on EX131 against the previous release.
 - Blast radius: One module in the isolated native scraper. Revert the new service path to the preceding overlay if needed. No edits to stored texts, assignments, vectors or watermarks.
+
+## Additional verified captions
+
+- Evidence: Offline comparison against stored originals also found both four-claim McNair orders (multiple caption blocks), Meadors (dismissal heading) and McCrary (abbreviated commission and matching signed ALJ). All four were already stored.
+- Gap: The original parser took the first block only. A slash could terminate a parsed number early. A shortened commission name requires separate corroboration.
+- Decision: Bind every repeated claim block to the register claimant and compare the complete set. Recognize the exact dismissal heading. Require a matching hearing officer and signed order for the abbreviated AWCC heading. Preserve the existing chief judge exception separately.
+- Regression test: Include different claimants, partial lists, mixed labels, date errors and mismatched or missing signatures. Check all stored texts including aliases and compare link credit separately from document recognition.
