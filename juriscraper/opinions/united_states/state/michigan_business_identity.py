@@ -339,7 +339,8 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
         footer = tail_pages[-1][-1600:]
         if re.search(r"(?im)^[ \t]*IT IS SO ORDERED\.?[ \t]*$", footer) and re.search(
             r"""(?im)^[ \t"'.]*signed by ([a-z'-]+) ([a-z'-]+)[ \t]+"""
-            rf"{numeral}[ \t]+(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d[ \t]+[a-z0-9]{6,20}[ \t]*\n"
+            rf"{numeral}[ \t]+(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d"
+            r"[ \t]+[a-z0-9]{6,20}[ \t]*\n"
             r"[ \t-]*Hon\.[ \t]+\1[ \t]+(?:[a-z]\.[ \t]+)?\2,[ \t]+Circuit Court Judge"
             r"\s*(?:\d{1,4}\s*)?\Z", footer,
         ):
