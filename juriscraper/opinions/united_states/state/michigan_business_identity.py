@@ -173,6 +173,10 @@ def wayne_scan_dockets(row, caption, file_docket):
     )
     if not label or label[1] != file_docket[1][-2:] or label[2].replace("O", "0") != file_docket[2]:
         return {}
+    # A second column can share a row with a party or the rotated filing time.
+    left = caption[:label.start()].rsplit("\n", 1)[-1]
+    if left.strip() and not re.search(r"(?:,|\b[AP]M)[ \t]{12,}$", left):
+        return {}
     # Only the docket label is normalized. The original text remains untouched.
     return printed_dockets(f"Case No. {label[1]}-{file_docket[2]}-CB", CIRCUITS[3])
 
