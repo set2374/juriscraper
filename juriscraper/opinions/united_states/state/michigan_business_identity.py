@@ -178,19 +178,24 @@ def consolidated_caption_dockets(caption, expected):
     return verified
 
 
-def stamped_caption(row, header, circuit, file_docket):
+def clerk_stamp(header):
+    """Read only an explicit issuing court and complete number on the first line."""
+    first = " ".join(header.lstrip().partition("\n")[0].split())
+    label = re.fullmatch(r"FILED by (.+?) County (Circuit|Trial) Court (.+)", first, re.I)
+    if label and (stamp := DOCKET.fullmatch(label[3])):
+        return label[1].casefold(), label[2].casefold(), docket_key(stamp)
+    return None
+
+
+def stamped_caption(row, header, circuit, file_docket, stamp):
     """Corroborate a damaged scan using the clerk stamp and court caption."""
-    if circuit not in CIRCUITS or circuit != row.get("circuit") or not file_docket:
+    if not stamp or circuit not in CIRCUITS or circuit != row.get("circuit") or not file_docket:
         return False
     county = CIRCUITS[circuit]
     lines = [" ".join(line.split()) for line in header.splitlines() if line.strip()][:12]
-    prefix = f"filed by {county} county circuit court ".casefold()
-    if not lines or not lines[0].casefold().startswith(prefix):
+    if stamp != (county.casefold(), "circuit", docket_key(file_docket)):
         return False
-    stamp = DOCKET.fullmatch(lines[0][len(prefix):])
-    if not stamp or docket_key(stamp) != docket_key(file_docket):
-        return False
-    key = docket_key(stamp)
+    key = stamp[2]
     if docket_keys(row.get("docket")) != {key} or set(printed_dockets("\n".join(lines), county)) != {key}:
         return False
     for state, venue in zip(lines, lines[1:]):
@@ -328,6 +333,17 @@ def has_publisher_date(front, header, tail_pages, when, county, *, archive_layou
     cover_judges = {" ".join(name.casefold().split()) for name in titled_judge.findall(stamped)}
     if require_issued:
         return official_stamp or signed_consent_date(tail_pages, cover_judges, exact)
+    if archive_layouts:
+        # The signature block must close the disposition on the final page.
+        # Do not treat a signature date in the body as an issue date.
+        footer = tail_pages[-1][-1600:]
+        if re.search(r"(?im)^[ \t]*IT IS SO ORDERED\.?[ \t]*$", footer) and re.search(
+            r"""(?im)^[ \t"'.]*signed by ([a-z'-]+) ([a-z'-]+)[ \t]+"""
+            rf"{numeral}[ \t]+(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d[ \t]+[a-z0-9]{6,20}[ \t]*\n"
+            r"[ \t-]*Hon\.[ \t]+\1[ \t]+(?:[a-z]\.[ \t]+)?\2,[ \t]+Circuit Court Judge"
+            r"\s*(?:\d{1,4}\s*)?\Z", footer,
+        ):
+            return True
     labelled_date = re.compile(
         rf"^[ \t]*date(?:d)?[ \t]*:[ \t]*(?:{exact}|"
         rf"{word}[ \t]+0?{spaced_day}{date_comma}[ \t]+{year})[ \t]*$",
@@ -411,7 +427,8 @@ def identify_original(row, text):
     front = "\n".join(pages[:2])[:12000]
     header = pages[0][:6500]
     file_circuit, file_docket = filename_identity(row.get("publisher_path"))
-    stamped = stamped_caption(row, header, file_circuit, file_docket)
+    stamp = clerk_stamp(header)
+    stamped = stamped_caption(row, header, file_circuit, file_docket, stamp)
     heading = DECISION_HEADING.search(front)
     consent = bool(heading and heading.group("consent"))
     if not heading and stamped and not re.search(r"(?im)^[ \t]*(?:draft|proposed)\b", header):
@@ -444,6 +461,18 @@ def identify_original(row, text):
     if len(document) > len(expected) and re.search(r"\bconsolidated (?:with|cases?)\b", header, re.I):
         expected.update(document)
 
+    if stamp:
+        if stamp[0] != CIRCUITS[circuit].casefold() or stamp[2] not in expected:
+            raise InvalidDocumentError("Michigan clerk stamp conflicts with the verified caption")
+        # The right column on line two can contain a truncated party name.
+        # Keep the left column for the existing date and posting-window checks.
+        if file_docket and stamp[2] == docket_key(file_docket):
+            header = re.sub(
+                r"\A(\s*[^\n]+\n[ \t]*\d{1,2}/\d{1,2}/\d{4}"
+                r"(?:[ \t]+\d{1,2}:\d{2}(?::\d{2})?[ \t]+[AP]M)?)"
+                r"[ \t]{12,}[A-Z][A-Z &.,'’-]{2,99}(?=\n|\Z)",
+                r"\1", header, count=1,
+            )
     when = filing_date(front, header, pages[-2:], row.get("catalogue_date"), CIRCUITS[circuit],
                        require_issued=consent)
     if any(len(document[k]) != 1 for k in expected):
