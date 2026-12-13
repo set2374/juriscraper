@@ -507,3 +507,45 @@ class MichiganBusinessIdentityTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(InvalidDocumentError):
                 identify_original(listing(), TITLE + bad)
+
+    def test_wayne_scanned_caption_requires_the_full_filename_serial(self):
+        row = listing("c03-2026-000173-cb(nov20,2026).pdf", circuit=3)
+        template = TITLE.replace("OAKLAND", "WAYNE") + SIGNATURE
+        for label in (
+            "Case No. 26—OO0173—CB", "Case No: 26-OOO173-CB",
+            "Case No. 26—000173-CB", "Case No. 26-O00173—CB",
+        ):
+            with self.subTest(label=label):
+                text = template.replace("Case No. 26-000173-CB", label)
+                expected = Identity("micirct3", "26-000173-CB", FILED)
+                self.assertEqual(identify_original(row, text), expected)
+                self.assertEqual(identify_original(dict(row, docket="26-000173-CB"), text), expected)
+
+    def test_wayne_scans_do_not_repair_conflicting_or_incomplete_identity(self):
+        row = listing("c03-2026-000173-cb(nov20,2026).pdf", circuit=3)
+        label = "Case No. 26—OOO173—CB"
+        text = TITLE.replace("OAKLAND", "WAYNE").replace("Case No. 26-000173-CB", label) + SIGNATURE
+        for bad_row in (
+            dict(row, publisher_path=None, docket="26-000173-CB"),
+            dict(row, docket="26-000174-CB"), dict(row, docket="26-OOO173-CB"),
+            dict(row, circuit=6), dict(row, catalogue_date=date(2026, 12, 12)),
+            dict(row, publisher_path="c03-2026-173-cb.pdf"),
+            dict(row, publisher_path="c03-2026-000173-cb-A.pdf"),
+        ):
+            with self.subTest(row=bad_row), self.assertRaises(InvalidDocumentError):
+                identify_original(bad_row, text)
+        for changed in (
+            text.replace("OOO173", "OOO137"), text.replace("OOO173", "OO173"),
+            text.replace("OOO173", "001O73"), text.replace("OOO173", "OOI173"),
+            text.replace("26—", "25—"), text.replace("—CB", "—CK"),
+            text.replace("—CB", "—CB-A"), text.replace("Case No.", "Related"),
+            text.replace("WAYNE", "OAKLAND"), text.replace("OPINION", "DRAFT OPINION"),
+            text.replace(label, "Consolidated with\n" + label),
+            text.replace(label, label + "\nCase No. 26—OOO174—CB"),
+            text.replace(label, label + "\nCase No. 26-000174-CB"),
+            text.replace(label, "") + label,
+        ):
+            with self.subTest(source=changed), self.assertRaises(InvalidDocumentError):
+                identify_original(row, changed)
+        with self.assertRaises(InvalidDocumentError):
+            identify_original(listing(), text.replace("WAYNE", "OAKLAND"))
