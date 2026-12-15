@@ -27,6 +27,7 @@ __all__ = [
     "conn",
     "connappct",
     "connworkcompcom",
+    "connworkcompcom_archive",
     "dc",
     "delaware",
     "delch",

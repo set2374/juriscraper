@@ -1,4 +1,4 @@
-"""Explicit backfill source for the Connecticut Board's public 2013–2019 PDFs."""
+"""Native source for the Connecticut Board's public PDF registers."""
 
 import re
 from collections import defaultdict
@@ -15,8 +15,14 @@ YEARS = frozenset(range(2013, 2020))
 REGISTER = re.compile(
     r"/wcc/crb-opinions-and-annotations/crb-opinions/(201[3-9])-crb-opinions/opinions-by-case-name"
 )
-MEDIA = "/wcc/-/media/wcc/crb-opinions/"
-PDF = re.compile(rf"{MEDIA}(201[3-9])/[a-z0-9_-]+\.pdf", re.I)
+ADDITIONAL_ANNUAL_REGISTERS = {
+    2020: "/wcc/crb-opinions-and-annotations/crb-opinions/2020-crb-opinions/opinions-by-case-name?archived=true",
+    2021: "/wcc/crb-opinions-and-annotations/crb-opinions/2021-crb-opinions/opinions-by-case-name",
+    2022: "/wcc/crb-opinions-and-annotations/crb-opinions/2022-crb-opinions/opinions-by-case-name?archived=true",
+}
+RECENT_REGISTER = "/wcc/home-news/workers-compensation-news/crb-opinions-posted"
+MEDIA = re.compile(r"/wcc/-/media/wcc/crb(?:-opinions|/opinions)/")
+PDF = re.compile(rf"{MEDIA.pattern}(20[0-9]{{2}})(?:/[a-z0-9_-]+)+\.pdf", re.I)
 REVISION = re.compile(r"[a-f0-9]{32}", re.I)
 HISTORICAL_DOCKET = re.compile(r"(\b\d{4})\s+CRB[ -](?=\d{1,2}-\d{2}-\d{1,2}\b)", re.I)
 CAPTION_SEPARATOR = re.compile(r"\s+v\.\s+", re.I)
@@ -45,6 +51,7 @@ class Site(PublisherOriginalSite):
     archive_name = board.Site.archive_name
     origin = board.Site.origin
     catalogue = f"{origin}/wcc/crb-opinions-and-annotations/crb-opinions-2013-2019?archived=true"
+    publication_scope = "selected_appellate_archive"
     publisher_checkpoint_listing_lag_days = 0
     publisher_docket_family = staticmethod(board.Site.publisher_docket_family)
 
@@ -59,6 +66,10 @@ class Site(PublisherOriginalSite):
             return False
         if REGISTER.fullmatch(parts.path):
             return parts.query in {"", "archived=true"}
+        if parts.path + ("?" + parts.query if parts.query else "") in ADDITIONAL_ANNUAL_REGISTERS.values():
+            return True
+        if parts.path == RECENT_REGISTER:
+            return not parts.query
         query = parse_qsl(parts.query, keep_blank_values=True)
         return bool(
             PDF.fullmatch(parts.path)
@@ -81,7 +92,10 @@ class Site(PublisherOriginalSite):
 
     async def _process_html(self):
         rows = defaultdict(list)
-        for year, url in self.annual_registers(self.html).items():
+        registers = self.annual_registers(self.html) | {
+            year: self.origin + path for year, path in ADDITIONAL_ANNUAL_REGISTERS.items()
+        }
+        for year, url in [*registers.items(), (None, self.origin + RECENT_REGISTER)]:
             page = html.fromstring(await self.fetch_publisher_original(url, "text/html"), parser=board.HTML_PARSER)
             for path, candidates in self.annual_rows(year, url, page).items():
                 rows[path].extend(candidates)
@@ -104,24 +118,28 @@ class Site(PublisherOriginalSite):
         for anchor in page.xpath("//a[@href]"):
             url = urljoin(register, anchor.get("href"))
             path = urlsplit(url).path.lower()
-            if not (path.startswith(MEDIA) and path.endswith(".pdf")):
+            if not (MEDIA.match(path) and path.endswith(".pdf")):
                 continue
             candidate = None
             match = PDF.fullmatch(path)
-            paragraph = next(anchor.iterancestors("p"), None)
+            row = next((node for node in anchor.iterancestors() if node.tag in {"p", "li"}), None)
             try:
-                if not self.archive_contains_url(url) or not match or int(match[1]) != year or paragraph is None:
+                if not self.archive_contains_url(url) or not match or row is None:
                     raise InvalidDocumentError("Connecticut archive row has an unverified original")
-                docket, filed = archive_identity(board.printable(paragraph.text_content()))
+                docket, filed = archive_identity(board.printable(row.text_content()))
                 claimant, respondent = CAPTION_SEPARATOR.split(board.printable(anchor.text_content()), maxsplit=1)
-                if filed.year != year or not words(claimant) or not words(respondent):
+                if (
+                    (year is not None and (int(match[1]) != year or filed.year != year))
+                    or not words(claimant)
+                    or not words(respondent)
+                ):
                     raise InvalidDocumentError("Connecticut archive row has an unverified filing or caption")
                 candidate = (url, docket, filed, claimant, respondent)
             except (InvalidDocumentError, ValueError):
                 pass
             rows[path].append(candidate)
         if not rows:
-            raise InvalidDocumentError(f"Connecticut {year} register has no linked originals")
+            raise InvalidDocumentError(f"Connecticut register has no linked originals: {register}")
         return rows
 
     def consolidate(self, candidates):
