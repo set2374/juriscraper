@@ -8,6 +8,7 @@ History:
 
 import re
 from datetime import date, datetime
+from urllib.parse import urljoin
 
 from lxml.html import HtmlElement
 from typing_extensions import override
@@ -26,7 +27,7 @@ class Site(OpinionSiteLinear):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
-        self.url = "https://www.la4th.org/Default.aspx"
+        self.url = "https://www.la4th.org/Search.aspx"
         self.search_date = datetime.today()
         self.make_backscrape_iterable(kwargs)
         self.status = "Published"
@@ -41,35 +42,59 @@ class Site(OpinionSiteLinear):
         :return None
         """
 
-        # XPath for the opinion results
-        opinion_results_xpath = "//div[contains(@class, 'opinion-result')]"
-        results = self.html.xpath(opinion_results_xpath)
+        results = self.html.find_class("opinion-result")
 
         self.cases = []
         for result in results:
-            docket = result.xpath(".//strong/text()")[0]
-            name = (
-                result.xpath(".//p[not(strong)]/text()")[0]
-                .replace(" VS. .", ".")
-                .strip()
-            )
+            docket = result.xpath("normalize-space(./p[1]/strong)")
+            parties = result.xpath("./p[strong[normalize-space()='Parties:']]")
+            if parties:
+                # Retain the visible party separator exactly once.
+                parts = parties[0].xpath(
+                    ".//text()[not(ancestor::strong) and not(ancestor::*"
+                    "[contains(concat(' ', normalize-space(@class), ' '),"
+                    " ' sr-only ')])]"
+                )
+                name = " ".join("".join(parts).split())
+            else:
+                name = result.xpath("string(./p[not(strong or a)])")
             decree = result.xpath(
-                ".//p[strong[contains(text(), 'Decree')]]/text()"
-            )[0]
-            date = result.xpath(
-                ".//p[strong[contains(text(), 'Opinion Date')]]/text()"
-            )[0]
-            download_url = result.xpath(
-                ".//p/a[contains(text(), 'View Document')]/@href"
-            )[0]
+                "./p[strong[normalize-space()='Decree:']]/text()"
+            )
+            dates = result.xpath(
+                "./p[strong[normalize-space()='Opinion Date:' or "
+                "normalize-space()='Decision Date:']]"
+            )
+            documents = result.xpath(
+                "./p[strong[normalize-space()='Document:']]/a | "
+                "./p/a[normalize-space()='View Document']"
+            )
+            if (
+                not docket
+                or not name.strip()
+                or len(dates) != 1
+                or len(documents) != 1
+            ):
+                raise ValueError("Incomplete Louisiana Fourth Circuit result")
+            filed = "".join(dates[0].xpath("text()")).strip()
+            datetime.strptime(filed, "%m/%d/%Y")
+            document = documents[0]
+            download_url = urljoin(self.url, document.get("href", ""))
+            if not re.fullmatch(
+                r"https://www\.la4th\.org/opinion/\d{4}/\d+(?:_\d+)?\.pdf",
+                download_url,
+            ):
+                raise ValueError("Unexpected Louisiana Fourth Circuit PDF URL")
+            writ = "View Writ Disposition" in document.text_content()
 
             self.cases.append(
                 {
                     "docket": docket,
-                    "name": titlecase(name),
-                    "disposition": titlecase(decree),
-                    "date": date,
+                    "name": titlecase(name.replace(" VS. .", ".").strip()),
+                    "disposition": titlecase("".join(decree).strip()),
+                    "date": filed,
                     "url": download_url,
+                    "status": "Unknown" if writ else self.status,
                 }
             )
 
