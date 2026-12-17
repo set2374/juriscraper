@@ -99,22 +99,46 @@ class ScraperExtractFromText(unittest.TestCase):
         "juriscraper.opinions.united_states.state.ark": [
             (
                 """HONORABLE JODI RAINES DENNIS,\nCite as 2022 Ark. 19\nSUPREME COURT OF ARKANSAS No. CV-21-173\n  ARKANSAS DEPARTMENT OF CORRECTION""",
-                {"OpinionCluster": {"docket_number": "CV-21-173"}},
+                {"Docket": {"docket_number": "CV-21-173"}},
+            ),
+            (
+                "Cite as 2026 Ark. 91\n"
+                "SUPREME COURT OF ARKANSAS\n"
+                "No. CV-26-116\nOpinion Delivered: April 30, 2026\n"
+                "For background, see No. CV-24-100.",
+                {"Docket": {"docket_number": "CV-26-116"}},
             ),
             # Some opinions don't have dockets because Arkansas publishes important announcements.
             (
                 """Cite as 2022 Ark. 14\nSUPREME COURT OF ARKANSAS Opinion Delivered: January 27, 2022""",
                 {},
             ),
+            (
+                "Cite as 2026 Ark. 11\nSUPREME COURT OF ARKANSAS\n"
+                "Opinion Delivered: January 15, 2026\n"
+                "No. CV-25-100\nwas decided last year.",
+                {},
+            ),
+            (
+                "Cite as 2026 Ark. 12\nSUPREME COURT OF ARKANSAS\n"
+                "No. CV-25-102\nNo. CV-25-103\n"
+                "Opinion Delivered: January 15, 2026",
+                {},
+            ),
         ],
         "juriscraper.opinions.united_states.state.arkctapp": [
             (
                 """Cite as 2022 Ark. App. 51\nARKANSAS COURT OF APPEALS\nDIVISION II No. CV-20-579\n  ADDAM MAXWELL V.\nLORI MAXWELL""",
-                {"OpinionCluster": {"docket_number": "CV-20-579"}},
+                {"Docket": {"docket_number": "CV-20-579"}},
             ),
             (
                 """Cite as 2022 Ark. App. 43\nARKANSAS COURT OF APPEALS\nDIVISION IV No. E-21-215\n  FRED JACKSON""",
-                {"OpinionCluster": {"docket_number": "E-21-215"}},
+                {"Docket": {"docket_number": "E-21-215"}},
+            ),
+            (
+                "Cite as 2026 Ark. App. 17\nARKANSAS COURT OF APPEALS\n"
+                "DIVISION III\nCV–24–393\nOpinion Delivered January 14, 2026\n",
+                {"Docket": {"docket_number": "CV-24-393"}},
             ),
         ],
         "juriscraper.opinions.united_states.state.nyappterm_1st": [

@@ -103,15 +103,42 @@ class Site(OpinionSiteLinear):
 
     @override
     def extract_from_text(self, scraped_text: str) -> ExtractedMetaData:
-        """Pass scraped text into function and return data as a dictionary
+        """Read the filed docket from the court's caption, not cited cases."""
+        first_page = normalize_dashes(scraped_text.split("\f", 1)[0])
+        header = "\n".join(
+            [line.strip() for line in first_page.splitlines() if line.strip()][
+                :24
+            ]
+        )
+        court = re.search(
+            r"^(?:SUPREME COURT OF ARKANSAS|ARKANSAS COURT OF APPEALS)\b",
+            header,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if not court or not self.cite_regex.search(header[: court.start()]):
+            return {}
 
-        :param scraped_text: Text of scraped content
-        :return: metadata
-        """
-        normalized_content = normalize_dashes(scraped_text)
-        match = re.findall(r"No\. (\w+-\d+-\d+)", normalized_content)
-        if match:
-            return {"OpinionCluster": {"docket_number": match[0]}}
+        caption = re.split(
+            r"\bOpinion Delivered\b",
+            header[court.end() :],
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )
+        # A bare docket is reliable in a complete, dated caption. Older
+        # captions can omit that date from the extracted heading.
+        prefix = r"(?:No\.[ \t]*)?" if len(caption) == 2 else r"No\.[ \t]*"
+        docket_numbers = {
+            re.sub(r"[ \t]", "", match.upper())
+            for match in re.findall(
+                rf"^[ \t]*(?:(?:DIVISION [IVXLCDM]+|EN BANC)[ \t]+)?{prefix}"
+                r"([A-Z]{1,6}[ \t]*-[ \t]*\d{2,4}[ \t]*-[ \t]*\d{1,6})"
+                r"[ \t]*$",
+                "\n".join(caption[0].splitlines()[:6]),
+                re.IGNORECASE | re.MULTILINE,
+            )
+        }
+        if len(docket_numbers) == 1:
+            return {"Docket": {"docket_number": docket_numbers.pop()}}
         return {}
 
     async def _download_backwards(self, dates: tuple[date, date]) -> None:
