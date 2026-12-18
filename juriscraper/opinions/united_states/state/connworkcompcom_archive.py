@@ -1,12 +1,15 @@
 """Native source for the Connecticut Board's public PDF registers."""
 
+import os
 import re
 from collections import defaultdict
+from datetime import date
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from lxml import html
 
 from juriscraper.lib.exceptions import InvalidDocumentError
+from juriscraper.lib.utils import read_catalogue_correction_packet
 from juriscraper.opinions.united_states.state import connworkcompcom as board
 from juriscraper.PublisherOriginalSite import PublisherOriginalSite
 
@@ -24,6 +27,7 @@ RECENT_REGISTER = "/wcc/home-news/workers-compensation-news/crb-opinions-posted"
 MEDIA = re.compile(r"/wcc/-/media/wcc/crb(?:-opinions|/opinions)/")
 PDF = re.compile(rf"{MEDIA.pattern}(20[0-9]{{2}})(?:/[a-z0-9_-]+)+\.pdf", re.I)
 REVISION = re.compile(r"[a-f0-9]{32}", re.I)
+COMPANION_WITNESSES_ENV = "LITIGUS_NATIVE_CT_CRB_ARCHIVE_COMPANIONS"
 HISTORICAL_DOCKET = re.compile(r"(\b\d{4})\s+CRB[ -](?=\d{1,2}-\d{2}-\d{1,2}\b)", re.I)
 CAPTION_SEPARATOR = re.compile(r"\s+v\.\s+", re.I)
 COVER_END = re.compile(r"^[ \t]*(?:APPEARANCES[ \t]*:|(?:REMAND )?ORDER[ \t]*$)", re.I | re.M)
@@ -59,6 +63,7 @@ class Site(PublisherOriginalSite):
         super().__init__(*args, **kwargs)
         self.status = "Unknown"
         self.request_delay = 3
+        self.reviewed_companions = {}
 
     def archive_contains_url(self, url):
         parts = urlsplit(url)
@@ -90,7 +95,63 @@ class Site(PublisherOriginalSite):
             raise InvalidDocumentError("Connecticut archive does not identify every annual register")
         return annual
 
+    def load_reviewed_companions(self):
+        path = os.environ.get(COMPANION_WITNESSES_ENV)
+        if not path:
+            return {}
+        try:
+            witnesses = read_catalogue_correction_packet(path)
+            article_site = board.Site()
+            html_urls = set()
+            required = {"html_url", "html_sha1", "html_sha256", "pdf_sha256", "docket", "date"}
+            for url, witness in witnesses.items():
+                filed = date.fromisoformat(witness["date"])
+                dockets = witness["docket"].split(", ")
+                html_url = witness["html_url"]
+                if (
+                    set(witness) != required
+                    or not self.archive_contains_url(url)
+                    or PDF.fullmatch(urlsplit(url).path) is None
+                    or not article_site.archive_contains_url(html_url)
+                    or html_url in html_urls
+                    or filed.isoformat() != witness["date"]
+                    or len(dockets) != len(set(dockets))
+                    or any(not board.DOCKETS.fullmatch(docket) for docket in dockets)
+                    or not re.fullmatch(r"[0-9a-f]{40}", witness["html_sha1"])
+                    or any(not re.fullmatch(r"[0-9a-f]{64}", witness[key])
+                           for key in ("html_sha256", "pdf_sha256"))
+                ):
+                    raise ValueError("Invalid reviewed Connecticut archive companion")
+                html_urls.add(html_url)
+            return witnesses
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+            raise InvalidDocumentError("Could not verify Connecticut archive companions") from exc
+
+    def reviewed_companion(self, url):
+        witness = self.reviewed_companions.get(url)
+        listing = self.listed.get(url)
+        if witness and listing and (witness["docket"], witness["date"]) == (
+            listing["docket"], listing["date"].isoformat()
+        ):
+            return witness
+        return None
+
+    def publisher_original_aliases(self, url):
+        witness = self.reviewed_companion(url)
+        return (witness["html_url"],) if witness else ()
+
+    def publisher_checkpoint_companion(self, url, stored_url):
+        witness = self.reviewed_companion(url)
+        if witness and stored_url == witness["html_url"]:
+            return witness["html_sha1"], witness["html_sha256"], witness["pdf_sha256"]
+        return None
+
+    def publisher_checkpoint_sha256(self, url):
+        witness = self.reviewed_companion(url)
+        return witness["pdf_sha256"] if witness else None
+
     async def _process_html(self):
+        self.reviewed_companions = self.load_reviewed_companions()
         rows = defaultdict(list)
         registers = self.annual_registers(self.html) | {
             year: self.origin + path for year, path in ADDITIONAL_ANNUAL_REGISTERS.items()

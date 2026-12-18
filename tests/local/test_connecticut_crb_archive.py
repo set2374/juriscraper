@@ -158,3 +158,59 @@ def test_archive_is_enabled_for_native_discovery_and_reports_its_limited_scope()
     assert site.court_id.rsplit(".", 1)[-1].split("_")[0] == "connworkcompcom"
     assert site.publication_scope == "selected_appellate_archive"
     assert site.checkpoint_published_originals
+
+
+def test_reviewed_pdf_archive_reuses_only_exact_html_companion(monkeypatch):
+    from juriscraper.opinions.united_states.state import connworkcompcom_archive as archive
+
+    site = Site()
+    html_url = "https://portal.ct.gov/wcc/knowledge-base/articles/crb-opinions/2013/example"
+    witness = {
+        "html_url": html_url,
+        "html_sha1": "1" * 40,
+        "html_sha256": "2" * 64,
+        "pdf_sha256": "3" * 64,
+        "docket": "5751 CRB-2-12-5",
+        "date": FILED.isoformat(),
+    }
+    monkeypatch.setenv(archive.COMPANION_WITNESSES_ENV, "/reviewed/companions.json")
+    monkeypatch.setattr(archive, "read_catalogue_correction_packet", lambda _: {ORIGINAL: witness})
+    site.reviewed_companions = site.load_reviewed_companions()
+    site.listed = {ORIGINAL: {"docket": witness["docket"], "date": FILED}}
+
+    assert site.publisher_original_aliases(ORIGINAL) == (html_url,)
+    assert site.publisher_checkpoint_companion(ORIGINAL, html_url) == (
+        witness["html_sha1"], witness["html_sha256"], witness["pdf_sha256"],
+    )
+    assert site.publisher_checkpoint_sha256(ORIGINAL) == witness["pdf_sha256"]
+    assert site.publisher_checkpoint_companion(ORIGINAL, html_url + "-different") is None
+    assert site.publisher_original_aliases(ORIGINAL.replace("a" * 32, "b" * 32)) == ()
+    site.listed[ORIGINAL]["date"] = date(2013, 8, 9)
+    assert site.publisher_original_aliases(ORIGINAL) == ()
+    assert site.publisher_checkpoint_sha256(ORIGINAL) is None
+
+
+@pytest.mark.parametrize("field,value", [
+    ("html_url", "https://example.org/opinion.html"),
+    ("html_sha1", "not-a-digest"),
+    ("html_sha256", "not-a-digest"),
+    ("pdf_sha256", "not-a-digest"),
+    ("date", "unknown"),
+    ("docket", "unknown"),
+])
+def test_archive_companion_receipts_reject_unverified_identity(monkeypatch, field, value):
+    from juriscraper.opinions.united_states.state import connworkcompcom_archive as archive
+
+    witness = {
+        "html_url": "https://portal.ct.gov/wcc/knowledge-base/articles/crb-opinions/2013/example",
+        "html_sha1": "1" * 40,
+        "html_sha256": "2" * 64,
+        "pdf_sha256": "3" * 64,
+        "docket": "5751 CRB-2-12-5",
+        "date": FILED.isoformat(),
+    }
+    witness[field] = value
+    monkeypatch.setenv(archive.COMPANION_WITNESSES_ENV, "/reviewed/companions.json")
+    monkeypatch.setattr(archive, "read_catalogue_correction_packet", lambda _: {ORIGINAL: witness})
+    with pytest.raises(InvalidDocumentError):
+        Site().load_reviewed_companions()
