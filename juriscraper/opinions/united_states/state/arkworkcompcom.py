@@ -14,13 +14,17 @@ CATALOGUE = f"{ORIGIN}/workers-comp/awcc-opinions"
 MONTHS = (
     "January|February|March|April|May|June|July|August|September|October|November|December"
 )
-DATE = (
-    rf"(?:(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}|\d{{1,2}}\s*(?:{MONTHS})\s+\d{{4}})"
+MONTH_FIRST = rf"(?:{MONTHS})\s*\d{{1,2}}"
+DAY_FIRST = rf"\d{{1,2}}\s*(?:{MONTHS})\s+\d{{4}}"
+DATE = rf"(?:{MONTH_FIRST},?\s+\d{{4}}|{DAY_FIRST})"
+COVER_FILING_DATE = (
+    r"(?:[A-Za-z]{3,10}\s*\d{1,2}(?:,?\s+|,-\s*)\d{4}|"
+    r"\d{1,2}\s*[A-Za-z]{3,10}\s+\d{4})"
 )
 LISTED_DATE = re.compile(rf"({DATE})$", re.I)
 COVER_DATE = re.compile(
     r"\b(?:(?:OPINION(?: (?:AND|&) ORDER| TO DISMISS WITHOUT PREJUDICE)?|ORDER)"
-    rf" FILED|NUNC PRO TUNC ORDER ENTERED)\b(?:\s+({DATE})\b)?", re.I,
+    rf" FILED|NUNC PRO TUNC ORDER ENTERED)\b(?:\s+({COVER_FILING_DATE})\b)?", re.I,
 )
 CLAIM = r"[A-Z]\d{6}"
 SEPARATOR = r"(?:,\s*(?:&|and)?|&|and)"
@@ -100,10 +104,34 @@ def original_on_hold(url):
 
 
 def filed_date(value):
-    value = value.replace(",", "")
+    value = value.replace(",-", " ").replace(",", "")
     value = re.sub(r"^(\d{1,2})(?=[A-Za-z])", r"\1 ", value)
+    value = re.sub(r"^([A-Za-z]+)(?=\d)", r"\1 ", value)
     pattern = "%d %B %Y" if value[0].isdigit() else "%B %d %Y"
     return datetime.strptime(value, pattern).date()
+
+
+def filed_date_with_witness(value, listed, url):
+    try:
+        return filed_date(value)
+    except ValueError:
+        # A printed month can omit a letter. Accept only an unambiguous
+        # single-letter omission when the numeric date and dated publisher
+        # filename independently agree with the official register date.
+        compact = re.sub(r"[\s,\-]", "", value).upper()
+        days = {str(listed.day), f"{listed.day:02d}"}
+        matches = set()
+        for month in MONTHS.upper().split("|"):
+            for index in range(len(month)):
+                shortened = month[:index] + month[index + 1:]
+                if any(compact in (f"{shortened}{day}{listed.year}",
+                                   f"{day}{shortened}{listed.year}") for day in days):
+                    matches.add(month)
+        expected = MONTHS.upper().split("|")[listed.month - 1]
+        dated_path = rf"[_-]{listed:%Y%m%d}(?:-\d+)?[.]pdf$"
+        if matches == {expected} and re.search(dated_path, unquote(urlsplit(url).path), re.I):
+            return listed
+        raise
 
 
 def canonical_docket(value):
@@ -205,11 +233,15 @@ class Site(PublisherOriginalSite):
         claims = "|".join(map(re.escape, docket.split(" & ")))
         return rf"(^|[^A-Z0-9])({claims})($|[^A-Z0-9])"
 
+    def publisher_filing_matches(self, url, listed_date, filed):
+        return listed_date == filed
+
     def publisher_checkpoint_matches(self, url, docket, filed):
         row = self.listed.get(url)
         return (
             row is not None and not original_on_hold(url)
-            and (row["docket"], row["date"]) == (docket, filed)
+            and row["docket"] == docket
+            and self.publisher_filing_matches(url, row["date"], filed)
         )
 
     def publisher_checkpoint_sha256(self, url):
@@ -229,7 +261,7 @@ class Site(PublisherOriginalSite):
         identities = list(COVER_CLAIMS.finditer(caption))
         claimant = caption_words(item["case_names"].upper().split(" V. ", 1)[0])
         role_confirmed = self.expected_cover_role in cover
-        issuer = "BEFORE THE ARKANSAS WORKERS' COMPENSATION COMMISSION" in caption
+        issuer = bool(re.search(r"BEFORE THE ARKANSAS WORKERS' ?COMPENSATION COMMISSION\b", caption))
         if not issuer and caption.startswith("AWCC CLAIM NO.") and self.expected_cover_role == "ADMINISTRATIVE LAW JUDGE":
             hearing = ALJ_HEARING.search(cover)
             signed = ALJ_SIGNATURE.search(" ".join(text[-800:].replace("’", "'").upper().split()))
@@ -256,10 +288,12 @@ class Site(PublisherOriginalSite):
                     raise InvalidDocumentError("Commission joint caption has inconsistent claimants")
         docket = canonical_docket(" & ".join(m[1].replace("/", "&") for m in identities))
         try:
-            filed = filed_date(filing[1])
+            filed = filed_date_with_witness(filing[1], item["case_dates"], url)
         except ValueError as exc:
             raise InvalidDocumentError("Invalid Commission filing date") from exc
-        if (docket, filed) != (item["docket_numbers"], item["case_dates"]):
+        if docket != item["docket_numbers"] or not self.publisher_filing_matches(
+            url, item["case_dates"], filed
+        ):
             raise InvalidDocumentError("Arkansas Commission original and catalogue disagree on claim or filing date")
         claims = set(docket.split(" & "))
         for page in pages:

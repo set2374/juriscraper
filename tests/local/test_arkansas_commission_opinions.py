@@ -45,6 +45,30 @@ def cover(day="3 December 2026", claim="H506540 & H507029", party="JASPER L. VIC
     """
 
 
+def test_arkansas_source_filing_month_omission_needs_exact_dated_filename():
+    row = listing_row(docket="H506540").replace("official.pdf", "VICK_H506540_20261203.pdf")
+    site = parsed_site(arkworkcompcom, row)
+    item = native_item(site)
+    text = cover(day="DEEMBER 3, 2026", claim="H506540")
+    assert site.identify_publisher_document(item, text) == ("H506540", date(2026, 12, 3))
+    for altered in (text.replace("3, 2026", "4, 2026"), text.replace("DEEMBER", "NOVMBER"),
+                    text.replace("H506540", "H506541")):
+        with pytest.raises(InvalidDocumentError):
+            site.identify_publisher_document(item, altered)
+    other = native_item(parsed_site(arkworkcompcom, listing_row(docket="H506540")))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(other, text)
+
+
+def test_arkansas_issuer_apostrophe_spacing_is_not_an_identity_conflict():
+    site = parsed_site(arkworkcompcom, listing_row(docket="H506540"))
+    item = native_item(site)
+    text = cover(claim="H506540").replace("WORKERS’ COMPENSATION", "WORKERS’COMPENSATION")
+    assert site.identify_publisher_document(item, text) == ("H506540", date(2026, 12, 3))
+    with pytest.raises(InvalidDocumentError):
+        site.identify_publisher_document(item, text + "\fVICK - H506541\nWrong claim page")
+
+
 def test_arkansas_joint_claims_and_canonical_original():
     site = parsed_site(arkworkcompcom, listing_row())
     item = native_item(site)
