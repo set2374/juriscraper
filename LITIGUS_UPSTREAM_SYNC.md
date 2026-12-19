@@ -21,3 +21,21 @@ Root-Cause Review:
 - Fix strategy: take the upstream source fix, which sends the required `pageSize` parameter in the scraper's own request, through the merge.
 - Regression test: the upstream ariz example fixture test in `tests/local/test_ScraperExampleTest.py` and the full `tests/local` suite run on the owned EX131 lane before the image is rebuilt; the nightly native-opinion sweep is the live canary and must show both Arizona scrapers succeeding.
 - Blast radius: the merge changes many scrapers at once. Rollback is repinning `pyproject.toml`/`uv.lock` in the CourtListener checkout to `bd9a7b5ccc` and rebuilding the image; the nightly baseline report lists any new failures or recoveries per court.
+Restore Texas document form and release grid discovery [skip ci]
+
+Native-Code-First Review:
+- Need: Recover public appellate listings after both Texas publication layouts changed.
+- Search: Audited upstream and pinned texapp, texapp_released, district subclasses, shared ClusterSite transport, old fixtures and public search responses.
+- Native option: Retain the existing form postback, release calendar, case event extraction, opinion grouping, type and author logic.
+- Gap: Old controls cannot submit current searches and the release selector misses direct table rows.
+- Decision: Update the native fork's two selectors and post parameters and verify page continuity against the court summary.
+- Duplication check: No parallel collector, database integration or document generator.
+
+Root-Cause Review:
+- Symptom: All fifteen Texas districts observed zero on the Dec 19 sweep despite 11 Dec 17 Fifth District opinion entries on ten dockets.
+- Root cause: The document tab requires its own initial URL, ISO dates, category, server button and postback pager. The calendar release table now uses a direct data-grid with a different ID.
+- Evidence: Public Document Search returned 1-50 and 51-82 for Dec 4-17. The Fifth District release page contains grdDocket with nested docGrid rows.
+- Scope: Eleven document-search districts and the criminal appeals subclass, plus four release-calendar districts. Separate supreme court collector unchanged.
+- Fix strategy: Use the published form and direct docket rows, retain case pages as authoritative for multiple writings, reject malformed result windows.
+- Regression test: Isolated form and pager, empty, repeated page, changed markup, and docket grid cases plus preserved native examples.
+- Blast radius: Native Texas discovery only. Restore previous package pin to roll back. No watermark or index change in this commit.
