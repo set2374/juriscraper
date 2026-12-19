@@ -14,11 +14,10 @@ from juriscraper.OpinionSiteLinear import OpinionSiteLinear
 
 
 class Site(OpinionSiteLinear):
-    base_url = "http://afcca.law.af.mil/content/opinions_date_{}.html"
+    base_url = "https://afcca.law.af.mil/opinions_date_{}.html"
     start_year = 2002
 
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault("verify", False)
         super().__init__(*args, **kwargs)
         self.court_id = self.__module__
         self.current_year = date.today().year
