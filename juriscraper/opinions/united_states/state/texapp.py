@@ -33,7 +33,6 @@ from juriscraper.lib.type_utils import OpinionType
 
 
 class Site(ClusterSite):
-    param_date_format = "%-m/%-d/%Y"
     first_opinion_date = datetime(2002, 1, 24, 0, 0, 0)
     # Interval for default scrape and backscrape iterable generation
     days_interval = 15
@@ -66,15 +65,12 @@ class Site(ClusterSite):
         self.checkbox = 0
         self.court_number = "0"
         self.status = "Published"
-        self.url = "https://search.txcourts.gov/CaseSearch.aspx?coa=cossup"
+        self.url = "https://search.txcourts.gov/CaseSearch.aspx?coa=cossup&d=1"
         self.make_backscrape_iterable(kwargs)
 
-        self.next_page = None
-        self.current_page = 1
         # Default scrape range if not doing a backscrape
         self.end_date = date.today()
         self.start_date = self.end_date - timedelta(days=self.days_interval)
-        self.is_first_request = True
 
         self.seen_case_urls = set()
         self.expected_content_types = [
@@ -82,88 +78,83 @@ class Site(ClusterSite):
             "application/pdf",
         ]
 
-    def _set_parameters(self) -> None:
-        """Set ASPX post parameters
-
-        This method - chooses the court and date parameters.
-        ctl00$ContentPlaceHolder1$chkListCourts$[KEY] is what selects a ct
-
-         0: Supreme
-         1: Court of Criminal Appeals
-         2: 1st District Court of Appeals
-         3: 2nd District Court of Appeals
-         ...etc
-
-        :return: None
-        """
-        start_date_str = self.start_date.strftime(self.param_date_format)
-        end_date_str = self.end_date.strftime(self.param_date_format)
-
-        from_date_param = self.make_date_param(self.start_date, start_date_str)
-        to_date_param = self.make_date_param(self.end_date, end_date_str)
-
-        self.parameters = {}
-        for hidden in self.html.xpath("//input[@type='hidden']"):
-            value = hidden.xpath("@value")[0] if hidden.xpath("@value") else ""
-            self.parameters[hidden.xpath("@name")[0]] = value
-
-        self.parameters.update(
-            {
-                "ctl00$ContentPlaceHolder1$SearchType": "rbSearchByDocument",  # "Document Search" radio button
-                "ctl00$ContentPlaceHolder1$dtDocumentFrom": str(
-                    self.start_date
-                ),
-                "ctl00$ContentPlaceHolder1$dtDocumentFrom$dateInput": start_date_str,
-                "ctl00$ContentPlaceHolder1$dtDocumentTo": str(self.end_date),
-                "ctl00$ContentPlaceHolder1$dtDocumentTo$dateInput": end_date_str,
-                "ctl00_ContentPlaceHolder1_dtDocumentFrom_dateInput_ClientState": from_date_param,
-                "ctl00_ContentPlaceHolder1_dtDocumentTo_dateInput_ClientState": to_date_param,
-                "ctl00$ContentPlaceHolder1$btnSearchText": "Search",
-                "ctl00$ContentPlaceHolder1$chkListDocTypes$0": "on",  # "Opinion" checkbox
-                f"ctl00$ContentPlaceHolder1$chkListCourts${self.checkbox}": "on",  # Court checkbox
-                "ctl00$ContentPlaceHolder1$txtSearchText": "",
-                "ctl00_ContentPlaceHolder1_dtDocumentFrom_ClientState": '{"minDateStr":"1900-01-01-00-00-00","maxDateStr":"2099-12-31-00-00-00"}',
-                "ctl00_ContentPlaceHolder1_dtDocumentTo_ClientState": '{"minDateStr":"1900-01-01-00-00-00","maxDateStr":"2099-12-31-00-00-00"}',
-                "ctl00$ContentPlaceHolder1$Stemming": "on",
-                "ctl00$ContentPlaceHolder1$Fuzziness": "0",
-            }
-        )
-
-        # "Next page" arrow button has a name like
-        # "ctl00$ContentPlaceHolder1$grdDocuments$ctl00$ctl02$ctl00$ctl18"
-        # Couldn't get pagination working when using the numbered page anchors,
-        # whose id goes into __EVENTTARGET
-        if self.next_page:
-            self.parameters[self.next_page[0].xpath("@name")[0]] = ""
+    def _set_parameters(self, next_page: bool = False) -> None:
+        prefix = "ctl00$ContentPlaceHolder1$"
+        doc = prefix + "docSearch$"
+        if not self.html.xpath(f"//input[@name='{doc}txtFrom']"):
+            raise ValueError("Texas document search form missing")
+        self.parameters = {
+            field.get("name"): field.get("value", "")
+            for field in self.html.xpath("//input[@type='hidden'][@name]")
+        }
+        self.parameters.update({
+            prefix + "SearchType": "rbSearchByDocument",
+            prefix + f"chkListCourts${self.checkbox}": "on",
+            doc + "txtFrom": self.start_date.strftime("%Y-%m-%d"),
+            doc + "txtTo": self.end_date.strftime("%Y-%m-%d"),
+            doc + "ddlCategory": "Opinion",
+            doc + "txtQuery": "",
+        })
+        if next_page:
+            self.parameters.update(
+                __EVENTTARGET=prefix + "lnkNext", __EVENTARGUMENT=""
+            )
+        else:
+            self.parameters[doc + "btnSearch"] = "Search"
 
     @override
     async def _process_html(self) -> None:
-        """Process HTML and paginates if needed
+        # Historical recorded pages use the old grid.
+        if self.test_mode_enabled() and self.html.xpath(self.rows_xpath):
+            for row in self.html.xpath(self.rows_xpath):
+                await self.add_case(
+                    row.xpath(".//a")[2].get("href"),
+                    row.xpath("td[2]")[0].text_content(),
+                    row.xpath("td[5]")[0].text_content().strip(),
+                )
+            return
 
-        :return: None
-        """
-        if not self.test_mode_enabled():
-            # Make our post request to get our data
-            self.method = "POST"
-            self._set_parameters()
-            self.html = await super()._download()
+        offset = 0
+        total = None
+        while True:
+            if not self.test_mode_enabled():
+                self.method = "POST"
+                self._set_parameters(next_page=bool(offset))
+                self.html = await super()._download()
 
-        for row in self.html.xpath(self.rows_xpath):
-            await self.add_case(
-                row.xpath(".//a")[2].get("href"),
-                row.xpath("td[2]")[0].text_content(),
-                row.xpath("td[5]")[0].text_content().strip(),
+            rows = self.html.xpath(
+                "//tr[contains(concat(' ', normalize-space(@class), ' '), ' sv2-doc-row ')]"
             )
-
-        # pagination
-        next_page_xpath = (
-            "//input[@title='Next Page' and not(@onclick='return false;')]"
-        )
-        self.next_page = self.html.xpath(next_page_xpath)
-        if self.next_page and not self.test_mode_enabled():
-            self.current_page += 1
-            logger.info(f"Paginating to page {self.current_page}")
-            await self._process_html()
+            summary = self.html.xpath("//div[@class='sr-summary']/div[1]")
+            if not summary:
+                raise ValueError("Missing Texas document result summary")
+            if not rows and not offset and summary[0].text_content().strip().startswith(
+                "No documents matched"
+            ):
+                return
+            first, last, count = (
+                int(x.replace(",", "")) for x in summary[0].xpath("./b/text()")
+            )
+            more = bool(self.html.xpath(
+                "//a[@id='ctl00_ContentPlaceHolder1_lnkNext'][@href][not(@disabled)]"
+            ))
+            if (
+                not rows or first != offset + 1 or last != offset + len(rows)
+                or last > count or (total is not None and count != total)
+                or more != (last < count)
+            ):
+                raise ValueError("Incomplete Texas document result window")
+            for row in rows:
+                link = row.xpath("td[1]/a[@href]")[0]
+                docket = link.text_content().strip()
+                if self.checkbox >= 2 and not docket.startswith(self.court_number + "-"):
+                    raise ValueError("Unexpected Texas appellate district")
+                await self.add_case(
+                    link.get("href"), row.xpath("td[2]")[0].text_content().strip(), docket
+                )
+            if not more or self.test_mode_enabled():
+                return
+            offset, total = last, count
 
     async def add_case(
         self, case_url: str, op_date: str, docket: str, panel: str = ""
@@ -471,23 +462,4 @@ class Site(ClusterSite):
         self.end_date = end.date() if not isinstance(end, date) else end
         logger.info(
             "Backscraping for range %s %s", self.start_date, self.end_date
-        )
-
-    @staticmethod
-    def make_date_param(date_obj: date, date_str: str) -> str:
-        """Make JSON encoded string with dates as expected by formdata
-
-        :param date_obj: a date object
-        :param date_str: string representation of the date in expected format
-
-        :return: JSON encoded string
-        """
-        return (
-            '{"enabled":true,"emptyMessage":"",'
-            f'"validationText":"{date_obj}-00-00-00",'
-            f'"valueAsString":"{date_obj}-00-00-00",'
-            '"minDateStr":"1900-01-01-00-00-00",'
-            '"maxDateStr":"2099-12-31-00-00-00",'
-            f'"lastSetTextBoxValue":"{date_str}"'
-            "}"
         )

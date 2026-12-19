@@ -26,6 +26,9 @@ class Site(texapp.Site):
         "//table[contains(@class, 'rgMasterTable')]"
         "[contains(@id, '_grdDocket_') or contains(@id, '_grdDocket2_')]"
         "/tbody/tr[not(@class='rgNoRecords')]"
+        " | //table[@id='ctl00_ContentPlaceHolder1_grdDocket' or "
+        "@id='ctl00_ContentPlaceHolder1_grdDocket2']"
+        "/descendant::tr[td[1]/a[contains(@href,'Case.aspx?')]]"
     )
 
     @override
