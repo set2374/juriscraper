@@ -21,7 +21,7 @@ def page(n, total):
         <div>{FORM}<input type="hidden" name="__VIEWSTATE" value="{n}">
         <div class="sr-summary"><div>Showing <b>{n}</b> to <b>{n}</b>
         of <b>{total}</b> documents</div></div>
-        <table><tr class="sv2-doc-row"><td>
+        <table><tr class="sv2-doc-row {'sv2-alt' if n % 2 == 0 else ''}"><td>
         <a href="https://search.txcourts.gov/Case.aspx?cn=01-26-0000{n}-CV">01-26-0000{n}-CV</a>
         </td><td>12/17/2026</td></tr></table>{more}</div>
     """)

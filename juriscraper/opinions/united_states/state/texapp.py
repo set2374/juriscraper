@@ -122,7 +122,9 @@ class Site(ClusterSite):
                 self._set_parameters(next_page=bool(offset))
                 self.html = await super()._download()
 
-            rows = self.html.xpath("//tr[@class='sv2-doc-row']")
+            rows = self.html.xpath(
+                "//tr[contains(concat(' ', normalize-space(@class), ' '), ' sv2-doc-row ')]"
+            )
             summary = self.html.xpath("//div[@class='sr-summary']/div[1]")
             if not summary:
                 raise ValueError("Missing Texas document result summary")
