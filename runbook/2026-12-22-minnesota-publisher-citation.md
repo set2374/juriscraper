@@ -1,0 +1,22 @@
+# Validate Minnesota publisher reporter citations
+
+Native-Code-First Review:
+- Need: Keep an official Minnesota opinion eligible for native intake when a malformed optional citation field contains judicial prose.
+- Search: Existing Minnesota source parser, archive capture and `OpinionSiteLinear._get_citations`; native engine stack and existing Minnesota source fixtures.
+- Native option: Extend the existing citation getter and retained capture. Continue native case identification, original PDF verification and index publication.
+- Gap: The publisher's `Citation:` value is passed directly to the engine, which assumes a usable case reporter citation.
+- Decision: Validate the entire optional value against Minnesota case-reporting formats before emitting it, warn on unrecognized metadata and retain the untouched captured field. No new downloader, citation extractor or runtime.
+- Duplication check: Use the existing getter and replay path, with no separate import or native engine change.
+
+Root-Cause Review:
+- Symptom: The December 22 native Minnesota published appellate collector stopped after importing its first opinion, leaving the remaining roster unprocessed.
+- Root cause: The official listing exported a legal synopsis in the `Citation:` field for docket A26-1645. The engine attempted to treat a non-case citation as a reporter citation and failed with `UnknownCitation` missing `all_editions`.
+- Evidence: Scheduled native run `20261222T080002Z`, capture `ctappub` containing ten originals, and the preserved original `OPa261645-122126-special-term-prec.pdf` (200,108 bytes, SHA-256 `81f631c7f8d431ce9d8f52a0e6dd5dfaf70026e5d796ee8f6813e9ec8fccd71a`). Recent comparison included 45 retained manifests and 830 records with one nonempty, malformed citation. Existing historical fixtures contain valid N.W.3d reporters. Source module SHA-256 `d0fcb8a163ec31cbfb06a65ec520a92e41210e52ba0466ee77f2b0071e79b0cb` matches the deployed module and base `7d7b5100e49c708492a95d1c6c7265312f6071e9`.
+- Scope: Optional reporter citation values for the Minnesota Supreme Court and Court of Appeals native archive feeds. Preserve raw capture, identities, dates, summaries, original bytes and access boundaries. An unrecognized optional citation remains available in the original manifest for review.
+- Fix strategy: Use the existing native `_get_citations` getter, require a complete case reporter value rather than extracting citations from narrative, and keep the existing missing-citation behavior for unrecognized values.
+- Regression test: Check valid regional, Minnesota, parallel and electronic reporter values and two malformed prose values. Verify offline capture replay preserves the original PDF and raw metadata and emits no false reporter citation. Run existing pagination and capture tests on EX131 and replay approved public-capture fixtures without network or production mounts.
+- Blast radius: Citation metadata output for these Minnesota sources only. Source acquisition, digest checks, retention and writer admission remain intact. Revert the source revision if a valid publisher format is found to be held incorrectly; review warning records and extend the fixture-backed format as appropriate.
+
+EX131 qualification, December 22 20:45 UTC: all 14 existing and extended Minnesota capture and pagination tests passed in the isolated native test image `sha256:90445726b64ea1adbccb5b22185a88f519053d92d1d3b2288246a85784d5498c`. Exact public capture replay verified all ten original PDF digests, ten unique original URLs, the unmodified raw manifest, and zero false reporter citations, with the malformed field held on docket A26-1645. Manifest SHA-256 `9d563aad251a954855c86011ad22b58add1571c7baf3f9892182fbdf16020dc2`; replay result SHA-256 `c9f1c70c2c6b7cdc0b7c6dc6096c2592d9141870148a420253324835c9b6d61d`. The native store contained nine of these ten docket identities, including A26-1707, and no A26-1645. The single confirmed missing reasoned decision is now source-qualified. No production release, ingestion, capture-age override or network request during replay.
+
+The existing native engine Hyperscan/Eyecite tokenizer independently recognized each of the five supported regression examples as `FullCaseCitation` with reporter editions and classified the retained malformed field as `UnknownCitation` without editions. This reproduces the exact native failure and confirms that the repair preserves the known valid values.

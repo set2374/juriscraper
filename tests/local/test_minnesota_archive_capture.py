@@ -61,6 +61,29 @@ class MinnesotaArchiveCaptureTests(IsolatedAsyncioTestCase):
                     await site.download_content(URL.replace("0131", "0144"))
             site._download.assert_not_awaited()
 
+    async def test_replay_retains_original_but_does_not_emit_prose_as_citation(self):
+        await self.capture()
+        manifest = self.root / "ctapun" / "manifest.json"
+        content = json.loads(manifest.read_text())
+        raw = "A health plan company may seek judicial review under Minn. Stat. § 62Q.73."
+        content["cases"][0]["citation"] = raw
+        manifest.write_text(json.dumps(content))
+        async with minnctapp_u.Site() as site:
+            site._download = AsyncMock(side_effect=AssertionError("network access"))
+            with (
+                patch.dict("os.environ", {archive.CAPTURE_ENVIRONMENT: str(self.root)}),
+                patch.object(minn, "datetime", wraps=datetime) as clock,
+                self.assertLogs(minn.logger, level="WARNING"),
+            ):
+                clock.now.return_value = CAPTURED + timedelta(hours=3)
+                await site.parse()
+                self.assertEqual(site[0]["download_urls"], URL)
+                self.assertFalse(site[0].get("citations"))
+                self.assertEqual(site.cases[0]["citation"], raw)
+                self.assertEqual(await site.download_content(URL), ORIGINAL)
+            site._download.assert_not_awaited()
+        self.assertEqual(json.loads(manifest.read_text())["cases"][0]["citation"], raw)
+
     async def test_incomplete_corrupt_stale_and_cross_source_captures_fail(self):
         await self.capture()
         directory = self.root / "ctapun"

@@ -48,6 +48,27 @@ class MinnesotaArchivePaginationTests(IsolatedAsyncioTestCase):
         site._download = AsyncMock(side_effect=pages)
         return site
 
+    async def test_publisher_citation_field_requires_a_complete_case_reporter(self):
+        site = self.new_site()
+        values = [
+            "",
+            "5 N.W.3d 680",
+            "401 N.W.2d 123",
+            "80 Minn. 12, 82 N.W. 345",
+            "2026 WL 1234567",
+            "2026 Minn. App. LEXIS 31",
+            "A health plan company may seek judicial review under Minn. Stat. § 62Q.73.",
+            "The publication discusses 5 N.W.3d 680 but is a summary.",
+        ]
+        site.cases = [
+            {"docket": str(i), "citation": value}
+            for i, value in enumerate(values)
+        ]
+        with self.assertLogs(minn.logger, level="WARNING") as messages:
+            self.assertEqual(site._get_citations(), values[:6] + ["", ""])
+        self.assertEqual(len(messages.output), 2)
+        self.assertEqual([case["citation"] for case in site.cases], values)
+
     async def test_challenge_on_the_landing_page_stops_before_a_search_request(self):
         site = self.new_site()
         site.html = html.fromstring("<title>Bot Manager Captcha</title>")

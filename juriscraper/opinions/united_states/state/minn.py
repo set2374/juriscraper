@@ -257,6 +257,33 @@ class Site(OpinionSiteLinear):
                 }
             )
 
+    @override
+    def _get_citations(self):
+        citations = super()._get_citations()
+        if citations is None:
+            return None
+
+        # The publisher sometimes places an opinion synopsis in Citation:.
+        # Only a complete case-reporter value is suitable for the citation
+        # field. Keep the original metadata in cases/the archive manifest.
+        reporter = (
+            r"(?:Minn\.|N\.W\.(?:[23]d)?|WL|"
+            r"Minn\. (?:App\. )?(?:Unpub\. )?LEXIS)"
+        )
+        citation = rf"\d+\s+{reporter}\s+\d+"
+        pattern = rf"{citation}(?:\s*,\s*{citation})*"
+        verified = []
+        for case, value in zip(self.cases, citations, strict=True):
+            if value and not re.fullmatch(pattern, " ".join(value.split())):
+                logger.warning(
+                    "%s: unrecognized publisher reporter citation for docket %s",
+                    self.court_id,
+                    case["docket"],
+                )
+                value = ""
+            verified.append(value)
+        return verified
+
     async def _download_backwards(self, dates: tuple[date, date]):
         logger.info("Backscraping for range %s - %s", *dates)
         params = {**self.base_params}
