@@ -27,8 +27,13 @@ from typing_extensions import override
 
 from juriscraper.AbstractSite import logger
 from juriscraper.lib.date_utils import unique_year_month
+from juriscraper.lib.exceptions import EmptyFileError
 from juriscraper.OpinionSite import ExtractedMetaData
 from juriscraper.OpinionSiteLinear import OpinionSiteLinear
+
+_TRAILING_PDF_SPACE = re.compile(
+    r"\s+(?=\.pdf(?:[?#]|$))", re.IGNORECASE
+)
 
 
 class Site(OpinionSiteLinear):
@@ -78,7 +83,10 @@ class Site(OpinionSiteLinear):
                 # Unpublished opinions don't have a summary
                 summary = ""
 
-            url = row.xpath(".//a[contains(@class,'download-link')]/@href")[0]
+            # Preserve exact court href provenance; retry whitespace fallbacks only on EmptyFileError.
+            url = row.xpath(".//a[contains(@class,'download-link')]/@href")[
+                0
+            ].strip()
             self.cases.append(
                 {
                     "docket": docket,
@@ -88,6 +96,37 @@ class Site(OpinionSiteLinear):
                     "date": date_filed,
                 }
             )
+
+    @override
+    async def download_content(
+        self,
+        download_url: str,
+        doctor_is_available: bool = True,
+        media_root: str = "",
+    ) -> str | bytes:
+        """Fetch the exact court URL first; retry single/zero-space PDF variants only on EmptyFileError."""
+        try:
+            return await super().download_content(
+                download_url, doctor_is_available, media_root
+            )
+        except EmptyFileError:
+            if self.test_mode_enabled() or not _TRAILING_PDF_SPACE.search(
+                download_url
+            ):
+                raise
+            candidates = []
+            for repl in (" ", ""):
+                alt = _TRAILING_PDF_SPACE.sub(repl, download_url)
+                if alt != download_url and alt not in candidates:
+                    candidates.append(alt)
+            for alt in candidates:
+                try:
+                    return await super().download_content(
+                        alt, doctor_is_available, media_root
+                    )
+                except EmptyFileError:
+                    continue
+            raise
 
     @override
     def make_backscrape_iterable(self, kwargs: dict) -> None:
